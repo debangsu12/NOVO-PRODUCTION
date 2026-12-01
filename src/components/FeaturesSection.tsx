@@ -10,8 +10,8 @@ export const FeaturesSection: React.FC = () => {
     },
     {
       icon: Zap,
-      title: 'Rapid 24–48h Turnaround',
-      description: 'We respect the speed of social algorithms. Express pipelines ensure your trending hooks, highlight reels, and time-sensitive campaigns launch when interest peaks.'
+      title: 'Reliable Project Scheduling',
+      description: 'Structured production pipelines ensure your edits, highlight reels, and campaign assets stay aligned with the schedule confirmed for your brief.'
     },
     {
       icon: Layers,
@@ -26,7 +26,7 @@ export const FeaturesSection: React.FC = () => {
   ];
 
   return (
-    <section id="standards" className="py-20 bg-[#FFF5F0] border-b border-[#E5DCD5]">
+    <section id="standards" className="py-20 bg-white dark:bg-[#090D14] border-b border-slate-200 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         <div className="max-w-3xl mb-12">

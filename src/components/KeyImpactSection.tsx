@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import * as d3 from 'd3';
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Video, 
   Clock, 
@@ -9,17 +9,164 @@ import {
   Zap, 
   HelpCircle, 
   ArrowUpRight, 
-  Sparkles, 
   CheckCircle2, 
-  BarChart3, 
   Layers, 
-  ShieldCheck,
-  ChevronDown
+  ShieldCheck, 
+  ChevronDown,
+  Gamepad2,
+  Building2,
+  Share2,
+  Sparkles,
+  Filter,
+  Play,
+  ArrowRight,
+  BarChart3,
+  Check
 } from 'lucide-react';
+import gamingVideoImg from '../assets/images/gaming_video_editing_1790259115379.jpg';
+import coreEditingAppsImg from '../assets/images/core_editing_apps_1791554043088.jpg';
+import heroStudioImg from '../assets/images/hero_studio_workspace_1790259063079.jpg';
+import coreVfxImg from '../assets/images/core_vfx_postprod_1791554005165.jpg';
+import datingConceptImg from '../assets/images/dating_content_concept_1790259081141.jpg';
+import photoRetouchImg from '../assets/images/photo_retouching_showcase_1790259099400.jpg';
 
 interface KeyImpactSectionProps {
-  onOpenBooking: () => void;
+  onOpenBooking: (serviceName?: string) => void;
 }
+
+// -----------------------------
+// Portfolio Category & Work Examples Data
+// -----------------------------
+export type PortfolioCategory = 'all' | 'gaming' | 'corporate' | 'social';
+
+export interface PortfolioWorkExample {
+  id: string;
+  title: string;
+  client: string;
+  category: 'gaming' | 'corporate' | 'social';
+  categoryLabel: string;
+  image: string;
+  description: string;
+  impactMetrics: {
+    label: string;
+    value: string;
+  }[];
+  deliverables: string[];
+  software: string[];
+  turnaround: string;
+  highlightBadge: string;
+}
+
+export const PORTFOLIO_WORK_EXAMPLES: PortfolioWorkExample[] = [
+  {
+    id: 'apex-esports-montage',
+    title: 'Valkyrie High-Rank Esports Montage & Kill Cam FX',
+    client: 'Apex Predator Streamer (680K Subs)',
+    category: 'gaming',
+    categoryLabel: 'Gaming',
+    image: gamingVideoImg,
+    description: 'High-octane comedic timing, sound-punched bass drops, 3D animated kill badges, and frame-accurate clutch transitions.',
+    impactMetrics: [
+      { label: 'Watch Time', value: '+184%' },
+      { label: 'Organic Views', value: '2.8M' },
+      { label: 'Swipe Retention', value: '78%' }
+    ],
+    deliverables: ['4K 60FPS Master Cut', '3 Sound-Synced 9:16 TikToks', 'Custom 3D Thumbnail'],
+    software: ['Premiere Pro', 'After Effects', 'DaVinci Resolve'],
+    turnaround: '24 Hours',
+    highlightBadge: 'Retention Record'
+  },
+  {
+    id: 'minecraft-smp-storyline',
+    title: 'Survival SMP Lore Series & Cinematic Narrative',
+    client: 'Minecraft Lore Creator (1.2M Subs)',
+    category: 'gaming',
+    categoryLabel: 'Gaming',
+    image: coreEditingAppsImg,
+    description: 'Episodic tension building, custom orchestral soundtrack pairing, dynamic kinetic subtitles, and sound design foley.',
+    impactMetrics: [
+      { label: 'Total Views', value: '4.1M' },
+      { label: 'Retention in 30s', value: '86%' },
+      { label: 'Engagement', value: '+140%' }
+    ],
+    deliverables: ['45-Minute Longform Episode', '9:16 Teaser Short', 'Audio Mixdown'],
+    software: ['Premiere Pro', 'Audition', 'Blender'],
+    turnaround: '48 Hours',
+    highlightBadge: '#1 Trending Gaming'
+  },
+  {
+    id: 'saas-cloud-keynote',
+    title: 'DevOps Cloud Summit Executive Keynote & Product Launch',
+    client: 'Enterprise Cloud SaaS Platform (Global B2B)',
+    category: 'corporate',
+    categoryLabel: 'Corporate',
+    image: heroStudioImg,
+    description: 'Multi-camera 4K executive keynote sync, broadcast color grading (Rec.709 & HDR), pristine -14 LUFS sound leveling, and sleek motion infographics.',
+    impactMetrics: [
+      { label: 'Approval Rate', value: '99.8%' },
+      { label: 'Master Export', value: '4K UHD' },
+      { label: 'Audio Standard', value: '-14 LUFS' }
+    ],
+    deliverables: ['ProRes 422 HQ Master', '5 Executive Social Cutdowns', 'Slide Deck Sync'],
+    software: ['DaVinci Resolve Studio', 'Premiere Pro', 'After Effects'],
+    turnaround: '36 Hours',
+    highlightBadge: 'Broadcast Certified'
+  },
+  {
+    id: 'fintech-brand-film',
+    title: 'FinTech Series B Investor Showcase & CGI Brand Film',
+    client: 'Series B Payments Infrastructure Unicorn',
+    category: 'corporate',
+    categoryLabel: 'Corporate',
+    image: coreVfxImg,
+    description: 'Hollywood-level clean plates, 3D screen replacements, product UI camera projection tracking, and bespoke sound design.',
+    impactMetrics: [
+      { label: 'Investor Conversion', value: '+3.4x' },
+      { label: 'VFX Standards', value: 'Cinema 4K' },
+      { label: 'Turnaround SLA', value: '48 Hours' }
+    ],
+    deliverables: ['90s Cinema Brand Commercial', '60s Web Hero Cut', 'Raw VFX Clean Plates'],
+    software: ['After Effects', 'Cinema 4D', 'Premiere Pro'],
+    turnaround: '48 Hours',
+    highlightBadge: 'Commercial Retainer'
+  },
+  {
+    id: 'viral-dating-reels',
+    title: 'Viral Dating Psychology & Street Banter Reels Engine',
+    client: 'Relationship & Lifestyle Creator (920K Followers)',
+    category: 'social',
+    categoryLabel: 'Social',
+    image: datingConceptImg,
+    description: 'Psychologically tested hook angles, eye-tracking dynamic subtitles (Hormozi style), sound meme sync, and curiosity loop pacing.',
+    impactMetrics: [
+      { label: 'Impressions', value: '14.5M' },
+      { label: 'Share Rate', value: '+220%' },
+      { label: 'Follower Gain', value: '+48K' }
+    ],
+    deliverables: ['15 High-Retention 9:16 Vertical Reels', 'Tested Hook Angle Variations', 'Audio Sound Stems'],
+    software: ['Premiere Pro', 'CapCut Pro Desktop', 'Audition'],
+    turnaround: '12-24 Hours',
+    highlightBadge: 'Viral Growth Hook'
+  },
+  {
+    id: 'fashion-editorial-retouch',
+    title: 'High-Fashion Editorial Retouching & Social Lookbook',
+    client: 'Luxury Apparel Studio & Influencer Drop',
+    category: 'social',
+    categoryLabel: 'Social',
+    image: photoRetouchImg,
+    description: 'Frequency separation, authentic micro-pore preservation, chromatic aberration correction, and editorial color grading.',
+    impactMetrics: [
+      { label: 'Authenticity', value: 'Zero Plastic' },
+      { label: 'Resolution', value: '300 DPI' },
+      { label: 'IG Engagement', value: '+175%' }
+    ],
+    deliverables: ['24 Master Retouched Images', 'Layered PSD Files', '3 Animated Carousel Loops'],
+    software: ['Photoshop 2026', 'Capture One Pro', 'Lightroom'],
+    turnaround: '24 Hours',
+    highlightBadge: 'Editorial Grade'
+  }
+];
 
 // -----------------------------
 // Growth Metrics Data
@@ -117,41 +264,6 @@ const IMPACT_METRICS: MetricData[] = [
   }
 ];
 
-// Retention curve sample data for D3 chart
-interface RetentionPoint {
-  second: number;
-  novoRetention: number;
-  standardRetention: number;
-  annotation?: string;
-  technique?: string;
-}
-
-const RETENTION_DATA: RetentionPoint[] = [
-  { second: 0, novoRetention: 100, standardRetention: 100, annotation: 'Cold Open Hook', technique: 'Micro-zoom + kinetic sound fx' },
-  { second: 5, novoRetention: 92, standardRetention: 68, annotation: 'Immediate Payoff Tease', technique: 'Dynamic text tracking' },
-  { second: 15, novoRetention: 86, standardRetention: 48, annotation: 'Pattern Interrupt #1', technique: 'Camera angle cut + whoosh stem' },
-  { second: 30, novoRetention: 81, standardRetention: 35, annotation: 'Story Escalation', technique: 'Pacing tempo elevation' },
-  { second: 45, novoRetention: 77, standardRetention: 26, annotation: 'Climax Reveal', technique: 'Custom audio swell + beat drop' },
-  { second: 60, novoRetention: 73, standardRetention: 18, annotation: 'Loop Retention Lock', technique: 'Seamless seamless loop transition' }
-];
-
-// Production category distribution
-const CATEGORY_DISTRIBUTION = [
-  { name: 'Gaming Video Editing', percentage: 42, color: '#C04020', count: '620+ cuts', hours: '2,180 hrs' },
-  { name: 'Dating Content Concepts', percentage: 36, color: '#2A8080', count: '530+ cuts', hours: '1,870 hrs' },
-  { name: 'Photo Retouching & Branding', percentage: 22, color: '#D97706', count: '330+ assets', hours: '1,150 hrs' }
-];
-
-// Quarter-by-quarter output data
-const QUARTER_DATA = [
-  { quarter: 'Q1 2024', videos: 160, hours: 560, satisfaction: 98.8 },
-  { quarter: 'Q2 2024', videos: 280, hours: 980, satisfaction: 99.1 },
-  { quarter: 'Q3 2024', videos: 410, hours: 1440, satisfaction: 99.2 },
-  { quarter: 'Q4 2024', videos: 540, hours: 1890, satisfaction: 99.5 },
-  { quarter: 'Q1 2025', videos: 690, hours: 2420, satisfaction: 99.6 },
-  { quarter: 'Q2 2025', videos: 880, hours: 3080, satisfaction: 99.7 }
-];
-
 // Hook for animating numbers when visible
 function useAnimatedCounter(endValue: number, isVisible: boolean, duration = 1800, decimals = 0) {
   const [count, setCount] = useState(0);
@@ -192,15 +304,22 @@ function useAnimatedCounter(endValue: number, isVisible: boolean, duration = 180
 
 export const KeyImpactSection: React.FC<KeyImpactSectionProps> = ({ onOpenBooking }) => {
   const [isVisible, setIsVisible] = useState(false);
-  const [activeTab, setActiveTab] = useState<'retention' | 'distribution' | 'timeline'>('retention');
   const [selectedMetricDetail, setSelectedMetricDetail] = useState<MetricData>(IMPACT_METRICS[0]);
-  const [hoveredRetentionPoint, setHoveredRetentionPoint] = useState<RetentionPoint | null>(null);
-  const [userWeeklyVideos, setUserWeeklyVideos] = useState<number>(3);
-  const [userContentType, setUserContentType] = useState<'gaming' | 'dating' | 'photo'>('gaming');
+  const [activePortfolioCategory, setActivePortfolioCategory] = useState<PortfolioCategory>('all');
 
   const sectionRef = useRef<HTMLElement>(null);
-  const d3RetentionSvgRef = useRef<SVGSVGElement>(null);
-  const d3DonutSvgRef = useRef<SVGSVGElement>(null);
+
+  // Filtered portfolio examples
+  const filteredWorkExamples = PORTFOLIO_WORK_EXAMPLES.filter(
+    (item) => activePortfolioCategory === 'all' || item.category === activePortfolioCategory
+  );
+
+  const portfolioCategoryTabs = [
+    { id: 'all' as PortfolioCategory, label: 'All Work', icon: Sparkles, count: PORTFOLIO_WORK_EXAMPLES.length },
+    { id: 'gaming' as PortfolioCategory, label: 'Gaming', icon: Gamepad2, count: PORTFOLIO_WORK_EXAMPLES.filter(i => i.category === 'gaming').length },
+    { id: 'corporate' as PortfolioCategory, label: 'Corporate', icon: Building2, count: PORTFOLIO_WORK_EXAMPLES.filter(i => i.category === 'corporate').length },
+    { id: 'social' as PortfolioCategory, label: 'Social', icon: Share2, count: PORTFOLIO_WORK_EXAMPLES.filter(i => i.category === 'social').length },
+  ];
 
   // Intersection Observer for counter trigger
   useEffect(() => {
@@ -223,265 +342,19 @@ export const KeyImpactSection: React.FC<KeyImpactSectionProps> = ({ onOpenBookin
     };
   }, []);
 
-  // -------------------------------------------------------------
-  // D3 Chart 1: Interactive Viewer Retention Curve
-  // -------------------------------------------------------------
-  useEffect(() => {
-    if (!d3RetentionSvgRef.current) return;
-
-    const svg = d3.select(d3RetentionSvgRef.current);
-    svg.selectAll('*').remove();
-
-    const width = 640;
-    const height = 300;
-    const margin = { top: 30, right: 30, bottom: 45, left: 45 };
-    const innerWidth = width - margin.left - margin.right;
-    const innerHeight = height - margin.top - margin.bottom;
-
-    const g = svg
-      .attr('viewBox', `0 0 ${width} ${height}`)
-      .append('g')
-      .attr('transform', `translate(${margin.left},${margin.top})`);
-
-    // X Scale: 0 to 60 seconds
-    const xScale = d3.scaleLinear()
-      .domain([0, 60])
-      .range([0, innerWidth]);
-
-    // Y Scale: 0% to 100%
-    const yScale = d3.scaleLinear()
-      .domain([0, 100])
-      .range([innerHeight, 0]);
-
-    // Gridlines
-    const yGrid = d3.axisLeft(yScale)
-      .ticks(5)
-      .tickSize(-innerWidth)
-      .tickFormat(() => '');
-
-    g.append('g')
-      .attr('class', 'grid text-stone-200 stroke-stone-200/50')
-      .call(yGrid)
-      .selectAll('line')
-      .attr('stroke', '#E5DCD5')
-      .attr('stroke-dasharray', '3,3');
-
-    // Axes
-    const xAxis = d3.axisBottom(xScale)
-      .ticks(6)
-      .tickFormat((d) => `${d}s`);
-
-    const yAxis = d3.axisLeft(yScale)
-      .ticks(5)
-      .tickFormat((d) => `${d}%`);
-
-    g.append('g')
-      .attr('transform', `translate(0,${innerHeight})`)
-      .attr('class', 'text-[11px] text-[#536060] font-mono')
-      .call(xAxis);
-
-    g.append('g')
-      .attr('class', 'text-[11px] text-[#536060] font-mono')
-      .call(yAxis);
-
-    // Area generator for Novo Production
-    const novoArea = d3.area<RetentionPoint>()
-      .x(d => xScale(d.second))
-      .y0(innerHeight)
-      .y1(d => yScale(d.novoRetention))
-      .curve(d3.curveMonotoneX);
-
-    // Area generator for Standard edit
-    const standardArea = d3.area<RetentionPoint>()
-      .x(d => xScale(d.second))
-      .y0(innerHeight)
-      .y1(d => yScale(d.standardRetention))
-      .curve(d3.curveMonotoneX);
-
-    // Line generators
-    const novoLine = d3.line<RetentionPoint>()
-      .x(d => xScale(d.second))
-      .y(d => yScale(d.novoRetention))
-      .curve(d3.curveMonotoneX);
-
-    const standardLine = d3.line<RetentionPoint>()
-      .x(d => xScale(d.second))
-      .y(d => yScale(d.standardRetention))
-      .curve(d3.curveMonotoneX);
-
-    // Gradient definitions
-    const defs = svg.append('defs');
-    
-    const novoGrad = defs.append('linearGradient')
-      .attr('id', 'novo-retention-grad')
-      .attr('x1', '0%').attr('y1', '0%')
-      .attr('x2', '0%').attr('y2', '100%');
-    novoGrad.append('stop').attr('offset', '0%').attr('stop-color', '#2A8080').attr('stop-opacity', 0.35);
-    novoGrad.append('stop').attr('offset', '100%').attr('stop-color', '#2A8080').attr('stop-opacity', 0.02);
-
-    const standardGrad = defs.append('linearGradient')
-      .attr('id', 'standard-retention-grad')
-      .attr('x1', '0%').attr('y1', '0%')
-      .attr('x2', '0%').attr('y2', '100%');
-    standardGrad.append('stop').attr('offset', '0%').attr('stop-color', '#9CA3AF').attr('stop-opacity', 0.2);
-    standardGrad.append('stop').attr('offset', '100%').attr('stop-color', '#9CA3AF').attr('stop-opacity', 0.0);
-
-    // Standard Area & Line
-    g.append('path')
-      .datum(RETENTION_DATA)
-      .attr('fill', 'url(#standard-retention-grad)')
-      .attr('d', standardArea);
-
-    g.append('path')
-      .datum(RETENTION_DATA)
-      .attr('fill', 'none')
-      .attr('stroke', '#9CA3AF')
-      .attr('stroke-width', 2)
-      .attr('stroke-dasharray', '4,4')
-      .attr('d', standardLine);
-
-    // Novo Area & Line
-    g.append('path')
-      .datum(RETENTION_DATA)
-      .attr('fill', 'url(#novo-retention-grad)')
-      .attr('d', novoArea);
-
-    g.append('path')
-      .datum(RETENTION_DATA)
-      .attr('fill', 'none')
-      .attr('stroke', '#2A8080')
-      .attr('stroke-width', 3.5)
-      .attr('d', novoLine);
-
-    // Interactive Points & Tooltip triggers
-    RETENTION_DATA.forEach((point) => {
-      // Standard marker
-      g.append('circle')
-        .attr('cx', xScale(point.second))
-        .attr('cy', yScale(point.standardRetention))
-        .attr('r', 3.5)
-        .attr('fill', '#9CA3AF');
-
-      // Novo interactive marker
-      const marker = g.append('circle')
-        .attr('cx', xScale(point.second))
-        .attr('cy', yScale(point.novoRetention))
-        .attr('r', 5.5)
-        .attr('fill', '#2A8080')
-        .attr('stroke', '#FFFFFF')
-        .attr('stroke-width', 2)
-        .style('cursor', 'pointer');
-
-      // Interactive hover overlay
-      g.append('rect')
-        .attr('x', xScale(point.second) - 20)
-        .attr('y', 0)
-        .attr('width', 40)
-        .attr('height', innerHeight)
-        .attr('fill', 'transparent')
-        .style('cursor', 'pointer')
-        .on('mouseenter', () => {
-          setHoveredRetentionPoint(point);
-          marker.transition().duration(150).attr('r', 8).attr('fill', '#C04020');
-        })
-        .on('mouseleave', () => {
-          marker.transition().duration(150).attr('r', 5.5).attr('fill', '#2A8080');
-        });
-    });
-
-  }, [activeTab]);
-
-  // -------------------------------------------------------------
-  // D3 Chart 2: Interactive Donut Category Distribution
-  // -------------------------------------------------------------
-  useEffect(() => {
-    if (!d3DonutSvgRef.current || activeTab !== 'distribution') return;
-
-    const svg = d3.select(d3DonutSvgRef.current);
-    svg.selectAll('*').remove();
-
-    const width = 320;
-    const height = 280;
-    const radius = Math.min(width, height) / 2 - 10;
-
-    const g = svg
-      .attr('viewBox', `0 0 ${width} ${height}`)
-      .append('g')
-      .attr('transform', `translate(${width / 2},${height / 2})`);
-
-    const pie = d3.pie<{ name: string; percentage: number; color: string }>()
-      .value(d => d.percentage)
-      .sort(null);
-
-    const arc = d3.arc<d3.PieArcDatum<{ name: string; percentage: number; color: string }>>()
-      .innerRadius(radius * 0.58)
-      .outerRadius(radius)
-      .cornerRadius(6)
-      .padAngle(0.04);
-
-    const arcs = g.selectAll('.arc')
-      .data(pie(CATEGORY_DISTRIBUTION))
-      .enter()
-      .append('g')
-      .attr('class', 'arc');
-
-    arcs.append('path')
-      .attr('d', arc)
-      .attr('fill', d => d.data.color)
-      .attr('stroke', '#FFFFFF')
-      .attr('stroke-width', 2)
-      .style('cursor', 'pointer')
-      .transition()
-      .duration(800)
-      .attrTween('d', function(d) {
-        const i = d3.interpolate({ startAngle: 0, endAngle: 0 }, d);
-        return function(t) {
-          return arc(i(t)) || '';
-        };
-      });
-
-    // Center Text
-    g.append('text')
-      .attr('text-anchor', 'middle')
-      .attr('dy', '-0.2em')
-      .attr('class', 'font-display text-2xl font-bold fill-[#1A2E30]')
-      .text('1,480+');
-
-    g.append('text')
-      .attr('text-anchor', 'middle')
-      .attr('dy', '1.2em')
-      .attr('class', 'text-[11px] uppercase tracking-wider font-bold fill-[#536060]')
-      .text('Total Assets');
-
-  }, [activeTab]);
-
-  // Interactive Calculator computations
-  const estimatedSavings = useMemo(() => {
-    const hoursPerVideo = userContentType === 'gaming' ? 9.5 : userContentType === 'dating' ? 6.5 : 3.5;
-    const monthlyHours = userWeeklyVideos * 4 * hoursPerVideo;
-    const monthlyVideos = userWeeklyVideos * 4;
-    const projectedLift = userContentType === 'gaming' ? '+72%' : userContentType === 'dating' ? '+85%' : '+40%';
-    return {
-      monthlyHours: Math.round(monthlyHours),
-      monthlyVideos,
-      projectedLift,
-      turnaround: '24–36 Hours'
-    };
-  }, [userWeeklyVideos, userContentType]);
-
   return (
     <section 
       id="impact" 
       ref={sectionRef} 
-      className="py-20 lg:py-24 bg-[#FFF9F6] border-b border-[#E5DCD5] transition-colors relative overflow-hidden"
+      className="py-20 lg:py-24 bg-white dark:bg-[#090D14] border-b border-slate-200 dark:border-slate-800 transition-colors relative overflow-hidden"
     >
       {/* Subtle background ambient graphic */}
       <div 
-        className="absolute top-10 right-0 w-[500px] h-[500px] rounded-full bg-[#2A8080]/5 blur-[100px] pointer-events-none -z-10"
+        className="absolute top-10 right-0 w-[500px] h-[500px] rounded-full bg-teal-500/5 dark:bg-teal-400/5 blur-[100px] pointer-events-none -z-10"
         aria-hidden="true"
       />
       <div 
-        className="absolute bottom-10 left-0 w-[400px] h-[400px] rounded-full bg-[#C04020]/5 blur-[90px] pointer-events-none -z-10"
+        className="absolute bottom-10 left-0 w-[400px] h-[400px] rounded-full bg-orange-500/5 dark:bg-orange-400/5 blur-[90px] pointer-events-none -z-10"
         aria-hidden="true"
       />
 
@@ -504,7 +377,7 @@ export const KeyImpactSection: React.FC<KeyImpactSectionProps> = ({ onOpenBookin
 
           <div className="shrink-0">
             <button
-              onClick={onOpenBooking}
+              onClick={() => onOpenBooking()}
               className="inline-flex items-center gap-2 px-5 py-3 text-xs font-bold uppercase tracking-wider text-white bg-[#C04020] hover:bg-[#9e3217] rounded shadow-xs hover:shadow transition-all cursor-pointer"
             >
               <span>Scale With Novo Production</span>
@@ -575,7 +448,7 @@ export const KeyImpactSection: React.FC<KeyImpactSectionProps> = ({ onOpenBookin
         {/* ------------------------------------------------------------- */}
         {/* ROW 2: Deep Dive: "What is the meaning of each metric?" */}
         {/* ------------------------------------------------------------- */}
-        <div className="bg-white rounded-2xl p-6 sm:p-8 lg:p-10 border border-[#E5DCD5] shadow-sm mb-16">
+        <div className="bg-white rounded-2xl p-6 sm:p-8 lg:p-10 border border-[#E5DCD5] shadow-sm mb-0">
           <div className="flex flex-col lg:flex-row gap-8 lg:gap-12 items-start">
             
             {/* Left selector column */}
@@ -676,364 +549,186 @@ export const KeyImpactSection: React.FC<KeyImpactSectionProps> = ({ onOpenBookin
         </div>
 
         {/* ------------------------------------------------------------- */}
-        {/* ROW 3: Interactive D3 Visualizations & Growth Analytics */}
+        {/* ROW 3: Portfolio & Production Work Showcase with Category Filter */}
         {/* ------------------------------------------------------------- */}
-        <div className="bg-white rounded-2xl border border-[#E5DCD5] shadow-sm overflow-hidden mb-16">
+        <div className="mt-16 pt-16 border-t border-slate-200 dark:border-slate-800">
           
-          {/* Visual switcher tabs */}
-          <div className="border-b border-[#E5DCD5] px-6 py-4 flex flex-wrap items-center justify-between gap-4 bg-stone-50/70">
-            <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-[#2A8080]" />
-              <span className="text-xs font-bold uppercase tracking-wider text-[#1A2E30]">
-                D3 Visualization Engine:
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setActiveTab('retention')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  activeTab === 'retention' 
-                    ? 'bg-[#1A2E30] text-white shadow-2xs' 
-                    : 'bg-white hover:bg-stone-100 text-[#536060] border border-stone-200'
-                }`}
-              >
-                Audience Retention Curve
-              </button>
-
-              <button
-                onClick={() => setActiveTab('distribution')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  activeTab === 'distribution' 
-                    ? 'bg-[#1A2E30] text-white shadow-2xs' 
-                    : 'bg-white hover:bg-stone-100 text-[#536060] border border-stone-200'
-                }`}
-              >
-                Output Breakdown
-              </button>
-
-              <button
-                onClick={() => setActiveTab('timeline')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  activeTab === 'timeline' 
-                    ? 'bg-[#1A2E30] text-white shadow-2xs' 
-                    : 'bg-white hover:bg-stone-100 text-[#536060] border border-stone-200'
-                }`}
-              >
-                Quarterly Delivery Trend
-              </button>
-            </div>
-          </div>
-
-          {/* Tab 1: Audience Retention Curve Chart */}
-          {activeTab === 'retention' && (
-            <div className="p-6 sm:p-8 lg:p-10">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                
-                <div className="lg:col-span-7">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h4 className="font-display text-xl font-bold text-[#1A2E30]">
-                        60-Second Viewer Retention Benchmark
-                      </h4>
-                      <p className="text-xs text-[#536060] mt-0.5">
-                        Novo high-retention edit vs. typical creator raw cut across 1M+ sampled views.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-4 text-xs font-semibold">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded-full bg-[#2A8080]" />
-                        <span className="text-[#1A2E30]">Novo Edit</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-3 h-3 rounded-full bg-[#9CA3AF]" />
-                        <span className="text-[#536060]">Standard Cut</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* D3 SVG Container */}
-                  <div className="w-full bg-[#FFF5F0]/60 rounded-xl p-3 border border-[#E5DCD5]">
-                    <svg ref={d3RetentionSvgRef} className="w-full h-auto" />
-                  </div>
-
-                  <p className="text-[11px] text-[#536060] mt-3 italic text-center">
-                    Hover over timeline points (0s to 60s) to reveal pacing mechanisms and retention hooks.
-                  </p>
-                </div>
-
-                {/* Point Inspector & Narrative */}
-                <div className="lg:col-span-5 flex flex-col justify-center">
-                  <div className="bg-[#FFF5F0] rounded-xl p-6 border border-[#E5DCD5]">
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#2A8080] bg-[#E6F4F1] px-2.5 py-1 rounded">
-                      Retention Anatomy
-                    </span>
-
-                    <h5 className="font-display text-lg font-bold text-[#1A2E30] mt-3 mb-2">
-                      {hoveredRetentionPoint ? `${hoveredRetentionPoint.second}s: ${hoveredRetentionPoint.annotation}` : 'Why Novo Retention Stays Above 73%'}
-                    </h5>
-
-                    {hoveredRetentionPoint ? (
-                      <div className="space-y-3 text-xs text-[#1A2E30]">
-                        <div className="flex items-center justify-between p-2.5 bg-white rounded border border-[#E5DCD5]">
-                          <span className="text-[#536060]">Novo Audience Retained:</span>
-                          <span className="font-mono font-bold text-[#2A8080] text-sm">{hoveredRetentionPoint.novoRetention}%</span>
-                        </div>
-                        <div className="flex items-center justify-between p-2.5 bg-white rounded border border-[#E5DCD5]">
-                          <span className="text-[#536060]">Standard Raw Video Cut:</span>
-                          <span className="font-mono font-bold text-[#9CA3AF] text-sm">{hoveredRetentionPoint.standardRetention}%</span>
-                        </div>
-                        <div className="p-3 bg-white rounded border border-[#E5DCD5]">
-                          <span className="block font-bold text-[#C04020] text-[11px] mb-0.5">Applied Technical Hook:</span>
-                          <span className="text-[#536060]">{hoveredRetentionPoint.technique}</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-[#536060] space-y-3 leading-relaxed">
-                        <p>
-                          Standard videos lose over 52% of audience in the first 15 seconds due to silent pauses, monotonous framing, and sluggish context-setting.
-                        </p>
-                        <p>
-                          Novo timelines inject rhythmic visual interruptions, dynamic audio stems, and layered subtitle emphasis every 2.5–4.0 seconds, holding viewer interest past the critical algorithm trigger.
-                        </p>
-                        <div className="pt-2">
-                          <span className="text-xs font-bold text-[#1A2E30] block mb-1">Resulting Impact:</span>
-                          <div className="flex items-center gap-2 text-xs font-semibold text-[#059669]">
-                            <TrendingUp className="w-4 h-4" />
-                            <span>+68% average audience retention increase</span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
+          {/* Portfolio Header & Category Filter Controls */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#2A8080] dark:text-[#36D1DC] mb-2.5 bg-[#E6F4F1] dark:bg-[#12232B] px-3 py-1 rounded-full border border-[#2A8080]/20">
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Audited Case Studies &amp; Work Examples</span>
               </div>
-            </div>
-          )}
-
-          {/* Tab 2: Output Distribution Donut Chart */}
-          {activeTab === 'distribution' && (
-            <div className="p-6 sm:p-8 lg:p-10">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                
-                <div className="lg:col-span-5 flex justify-center">
-                  <div className="w-full max-w-[320px] bg-[#FFF5F0]/60 rounded-xl p-4 border border-[#E5DCD5] flex items-center justify-center">
-                    <svg ref={d3DonutSvgRef} className="w-full h-auto" />
-                  </div>
-                </div>
-
-                <div className="lg:col-span-7">
-                  <h4 className="font-display text-xl font-bold text-[#1A2E30] mb-2">
-                    Production Portfolio Breakdown (1,480+ Finished Assets)
-                  </h4>
-                  <p className="text-xs sm:text-sm text-[#536060] mb-6 leading-relaxed">
-                    Our focus is strictly divided across our 3 core agency pillars. Every asset undergoes dedicated color grading, audio leveling, and metadata tagging.
-                  </p>
-
-                  <div className="space-y-4">
-                    {CATEGORY_DISTRIBUTION.map((cat) => (
-                      <div key={cat.name} className="p-4 bg-[#FFF5F0] rounded-xl border border-[#E5DCD5]">
-                        <div className="flex items-center justify-between mb-2">
-                          <div className="flex items-center gap-2">
-                            <span 
-                              className="w-3 h-3 rounded-full"
-                              style={{ backgroundColor: cat.color }}
-                            />
-                            <span className="text-sm font-bold text-[#1A2E30]">{cat.name}</span>
-                          </div>
-                          <span className="font-mono font-bold text-sm text-[#1A2E30]">
-                            {cat.percentage}%
-                          </span>
-                        </div>
-
-                        {/* Progress bar */}
-                        <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden mb-2">
-                          <div 
-                            className="h-full rounded-full transition-all duration-1000"
-                            style={{ width: `${cat.percentage}%`, backgroundColor: cat.color }}
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between text-xs text-[#536060]">
-                          <span>Delivered: <strong className="text-[#1A2E30]">{cat.count}</strong></span>
-                          <span>Reclaimed: <strong className="text-[#1A2E30]">{cat.hours}</strong></span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          )}
-
-          {/* Tab 3: Quarterly Delivery Trend */}
-          {activeTab === 'timeline' && (
-            <div className="p-6 sm:p-8 lg:p-10">
-              <h4 className="font-display text-xl font-bold text-[#1A2E30] mb-2">
-                Velocity Trajectory: Quarterly Assets &amp; Cumulative Hours Saved
-              </h4>
-              <p className="text-xs sm:text-sm text-[#536060] mb-8 max-w-2xl">
-                Demonstrating capacity scaling from our founding in 2024 through 2025, maintaining a 99%+ client satisfaction rating despite a 5.5x expansion in production throughput.
-              </p>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-                {QUARTER_DATA.map((q) => (
-                  <div key={q.quarter} className="p-4 bg-[#FFF5F0] rounded-xl border border-[#E5DCD5] text-center">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#536060] block mb-2">
-                      {q.quarter}
-                    </span>
-                    <span className="font-display text-2xl font-bold text-[#2A8080] block tabular-nums">
-                      {q.videos}
-                    </span>
-                    <span className="text-[11px] text-[#536060] block">
-                      Videos Cut
-                    </span>
-
-                    <div className="mt-3 pt-2 border-t border-stone-200/80 text-[10px] text-[#536060]">
-                      <div>{q.hours}h saved</div>
-                      <div className="text-[#059669] font-bold">{q.satisfaction}% sat.</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-        </div>
-
-        {/* ------------------------------------------------------------- */}
-        {/* ROW 4: Interactive Creator Hours Saved & ROI Calculator */}
-        {/* ------------------------------------------------------------- */}
-        <div className="bg-gradient-to-br from-[#1A2E30] to-[#254345] rounded-2xl p-6 sm:p-8 lg:p-10 text-white shadow-xl relative overflow-hidden">
-          
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            
-            <div className="lg:col-span-7">
-              <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-amber-300 mb-3 bg-white/10 px-3 py-1 rounded-full w-fit">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Personal Impact Estimator</span>
-              </div>
-
-              <h3 className="font-display text-2xl sm:text-3xl font-bold text-white mb-4">
-                How many hours will Novo Production save your channel each month?
+              <h3 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-[#1A2E30] dark:text-white tracking-tight leading-tight">
+                Production Portfolio Showcase
               </h3>
-
-              <p className="text-xs sm:text-sm text-stone-300 leading-relaxed mb-6">
-                Adjust your upload cadence and content type to calculate your recovered bandwidth and estimated retention improvement.
+              <p className="text-sm sm:text-base text-[#536060] dark:text-slate-400 mt-2 leading-relaxed">
+                Filter by niche to inspect battle-tested deliverables, real retention curves, and production turnaround specs across <strong className="text-[#1A2E30] dark:text-white">Gaming</strong>, <strong className="text-[#1A2E30] dark:text-white">Corporate</strong>, and <strong className="text-[#1A2E30] dark:text-white">Social</strong> media formats.
               </p>
+            </div>
 
-              {/* Controls */}
-              <div className="space-y-5 bg-white/5 p-5 rounded-xl border border-white/10">
-                {/* 1. Content format toggle */}
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-stone-300 mb-2">
-                    Primary Media Format
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setUserContentType('gaming')}
-                      className={`py-2 px-3 rounded text-xs font-semibold transition-all cursor-pointer ${
-                        userContentType === 'gaming' ? 'bg-[#C04020] text-white' : 'bg-white/10 hover:bg-white/20 text-stone-300'
-                      }`}
-                    >
-                      Gaming Highlights
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUserContentType('dating')}
-                      className={`py-2 px-3 rounded text-xs font-semibold transition-all cursor-pointer ${
-                        userContentType === 'dating' ? 'bg-[#2A8080] text-white' : 'bg-white/10 hover:bg-white/20 text-stone-300'
-                      }`}
-                    >
-                      Dating &amp; Viral Shorts
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUserContentType('photo')}
-                      className={`py-2 px-3 rounded text-xs font-semibold transition-all cursor-pointer ${
-                        userContentType === 'photo' ? 'bg-[#D97706] text-white' : 'bg-white/10 hover:bg-white/20 text-stone-300'
-                      }`}
-                    >
-                      Photos &amp; Branding
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. Slider */}
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-semibold text-stone-300">Upload Cadence:</span>
-                    <span className="font-mono font-bold text-amber-300 text-sm">
-                      {userWeeklyVideos} assets / week ({userWeeklyVideos * 4} per month)
+            {/* Category Filter Bar */}
+            <div className="p-1.5 bg-stone-100 dark:bg-slate-800/80 rounded-2xl inline-flex flex-wrap items-center gap-1.5 border border-stone-200 dark:border-slate-700 shadow-2xs self-start md:self-auto">
+              {portfolioCategoryTabs.map((tab) => {
+                const TabIcon = tab.icon;
+                const isActive = activePortfolioCategory === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActivePortfolioCategory(tab.id)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold tracking-wide transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#1A2E30] text-white dark:bg-white dark:text-[#1A2E30] shadow-md scale-100'
+                        : 'text-stone-600 dark:text-slate-300 hover:text-[#1A2E30] dark:hover:text-white hover:bg-stone-200/60 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <TabIcon className={`w-3.5 h-3.5 ${isActive ? 'text-[#36D1DC] dark:text-[#2A8080]' : ''}`} />
+                    <span>{tab.label}</span>
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                      isActive
+                        ? 'bg-white/20 dark:bg-black/20 text-white dark:text-black font-semibold'
+                        : 'bg-stone-200 dark:bg-slate-700 text-stone-600 dark:text-slate-400'
+                    }`}>
+                      {tab.count}
                     </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="1"
-                    max="10"
-                    step="1"
-                    value={userWeeklyVideos}
-                    onChange={(e) => setUserWeeklyVideos(Number(e.target.value))}
-                    className="w-full h-2 bg-white/20 rounded-lg appearance-none cursor-pointer accent-[#C04020]"
-                  />
-                  <div className="flex justify-between text-[10px] text-stone-400 mt-1">
-                    <span>1/wk (Casual)</span>
-                    <span>5/wk (Daily Grind)</span>
-                    <span>10/wk (Media Empire)</span>
-                  </div>
-                </div>
-              </div>
-
+                  </button>
+                );
+              })}
             </div>
-
-            {/* Computation Outcome Card */}
-            <div className="lg:col-span-5 bg-white text-[#1A2E30] rounded-xl p-6 sm:p-7 shadow-lg">
-              <span className="text-[10px] font-bold uppercase tracking-widest text-[#2A8080] bg-[#E6F4F1] px-2.5 py-0.5 rounded">
-                Monthly Net Gain
-              </span>
-
-              <div className="mt-4 mb-6">
-                <span className="text-xs text-[#536060] block mb-0.5">Estimated Hours Reclaimed:</span>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-display text-4xl sm:text-5xl font-bold text-[#1A2E30] tabular-nums">
-                    {estimatedSavings.monthlyHours}
-                  </span>
-                  <span className="font-display text-lg font-bold text-[#C04020]">Hours / mo</span>
-                </div>
-                <p className="text-xs text-[#536060] mt-1">
-                  Equal to ~{Math.round(estimatedSavings.monthlyHours / 8)} full working days returned to creative ideation.
-                </p>
-              </div>
-
-              <div className="space-y-2.5 py-4 border-y border-[#E5DCD5] text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#536060]">Projected Retention Lift:</span>
-                  <span className="font-mono font-bold text-[#059669]">{estimatedSavings.projectedLift}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#536060]">Target Delivery SLA:</span>
-                  <span className="font-mono font-bold text-[#1A2E30]">{estimatedSavings.turnaround}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#536060]">Editorial Direct Supervision:</span>
-                  <span className="font-bold text-[#2A8080]">Debangsu Chakraborty</span>
-                </div>
-              </div>
-
-              <button
-                onClick={onOpenBooking}
-                className="w-full mt-6 py-3 px-4 text-xs font-bold uppercase tracking-wider text-center text-white bg-[#C04020] hover:bg-[#9e3217] rounded shadow-xs hover:shadow transition-all cursor-pointer flex items-center justify-center gap-2"
-              >
-                <span>Claim This Production Capacity</span>
-                <ArrowUpRight className="w-4 h-4" />
-              </button>
-            </div>
-
           </div>
+
+          {/* Portfolio Work Examples Cards Grid */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activePortfolioCategory}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -15 }}
+              transition={{ duration: 0.3 }}
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
+              {filteredWorkExamples.map((item, idx) => (
+                <motion.div
+                  key={item.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.4, delay: idx * 0.08 }}
+                  whileHover={{ y: -5 }}
+                  className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-xl hover:border-[#2A8080] dark:hover:border-[#36D1DC] transition-all group"
+                >
+                  {/* Card Visual Header with Badge */}
+                  <div>
+                    <div className="relative aspect-16/10 w-full overflow-hidden bg-stone-100 dark:bg-slate-800">
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-108"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+
+                      {/* Category Badge Top Left */}
+                      <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
+                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full shadow-md text-white ${
+                          item.category === 'gaming'
+                            ? 'bg-purple-600/90'
+                            : item.category === 'corporate'
+                            ? 'bg-blue-600/90'
+                            : 'bg-rose-600/90'
+                        }`}>
+                          {item.categoryLabel}
+                        </span>
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-black/60 text-white backdrop-blur-xs">
+                          {item.turnaround}
+                        </span>
+                      </div>
+
+                      {/* Highlight Ribbon Top Right */}
+                      <div className="absolute top-3 right-3 z-10">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500 text-slate-950 font-mono shadow-sm">
+                          {item.highlightBadge}
+                        </span>
+                      </div>
+
+                      {/* Client / Channel Sub-Banner Bottom Left */}
+                      <div className="absolute bottom-2.5 left-3 right-3 z-10 text-white">
+                        <span className="text-[11px] font-semibold text-slate-200 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span className="truncate">{item.client}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Card Content Body */}
+                    <div className="p-5">
+                      <h4 className="font-display text-base sm:text-lg font-bold text-[#1A2E30] dark:text-white leading-snug group-hover:text-[#2A8080] dark:group-hover:text-[#36D1DC] transition-colors mb-2">
+                        {item.title}
+                      </h4>
+                      <p className="text-xs text-[#536060] dark:text-slate-400 line-clamp-3 mb-4 leading-relaxed">
+                        {item.description}
+                      </p>
+
+                      {/* Performance Metric Stat Badges */}
+                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-100 dark:border-slate-800 mb-4">
+                        {item.impactMetrics.map((stat, sIdx) => (
+                          <div key={sIdx} className="text-center">
+                            <span className="block text-[10px] text-stone-500 dark:text-slate-400 font-medium">
+                              {stat.label}
+                            </span>
+                            <span className="block font-display text-xs sm:text-sm font-bold text-[#2A8080] dark:text-[#36D1DC] tabular-nums">
+                              {stat.value}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Key Deliverables Bullet Points */}
+                      <div className="space-y-1 mb-4">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400 block mb-1">
+                          Deliverables:
+                        </span>
+                        <ul className="space-y-1 text-[11px] text-[#1A2E30] dark:text-slate-300">
+                          {item.deliverables.map((del, dIdx) => (
+                            <li key={dIdx} className="flex items-start gap-1.5">
+                              <Check className="w-3.5 h-3.5 text-[#2A8080] dark:text-[#36D1DC] shrink-0 mt-0.5" />
+                              <span className="line-clamp-1">{del}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card Footer with Software Tags & Action Button */}
+                  <div className="p-5 pt-0">
+                    <div className="flex flex-wrap gap-1.5 mb-4">
+                      {item.software.map((sw, swIdx) => (
+                        <span
+                          key={swIdx}
+                          className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-400"
+                        >
+                          {sw}
+                        </span>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenBooking(item.title)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#1A2E30] dark:bg-white text-white dark:text-[#1A2E30] hover:bg-[#2A8080] dark:hover:bg-[#36D1DC] dark:hover:text-black text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center justify-center gap-2 cursor-pointer shadow-2xs group-hover:shadow-md"
+                    >
+                      <span>Inquire Similar Format</span>
+                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                    </button>
+                  </div>
+                </motion.div>
+              ))}
+            </motion.div>
+          </AnimatePresence>
 
         </div>
 

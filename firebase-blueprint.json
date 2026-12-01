@@ -1,0 +1,305 @@
+{
+  "entities": {
+    "ProjectInquiry": {
+      "title": "ProjectInquiry",
+      "description": "Confidential client project inquiry, workspace sync records, and creative consultation requests.",
+      "type": "object",
+      "properties": {
+        "clientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the client or creator."
+        },
+        "clientEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 100,
+          "description": "Confidential email address of the client."
+        },
+        "clientPhone": {
+          "type": "string",
+          "maxLength": 25,
+          "description": "Optional phone contact."
+        },
+        "serviceCategory": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Service category (video, photo, strategy, audio, 3d, design)."
+        },
+        "serviceTitle": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Project package or service title."
+        },
+        "budget": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Estimated budget tier."
+        },
+        "timeline": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Urgency timeline indicator."
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Proprietary creative brief and project scope notes."
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Authenticated Firebase User UID (owner of inquiry)."
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 100,
+          "description": "Authenticated user email."
+        },
+        "linkedDriveFiles": {
+          "type": "array",
+          "description": "Bounded array of linked Google Drive assets."
+        },
+        "googleDocId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID of linked Google Doc brief."
+        },
+        "calendarEventId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "ID of scheduled review session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned submission timestamp."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "in_review", "accepted", "archived"],
+          "description": "Workflow review state."
+        }
+      },
+      "required": ["clientName", "clientEmail", "serviceCategory", "serviceTitle", "details"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with private session settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Matching request.auth.uid"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 100,
+          "description": "User email address."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Avatar photo URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account registration timestamp."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest login timestamp."
+        }
+      },
+      "required": ["uid", "email"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized agency director administrator credential.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Admin email."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["superadmin", "editor"],
+          "description": "Administrative authority tier."
+        }
+      },
+      "required": ["email", "role"]
+    },
+    "DailyTask": {
+      "title": "DailyTask",
+      "description": "Employee daily operational task tracked per employee ID and calendar date in the admin workspace.",
+      "type": "object",
+      "properties": {
+        "employeeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Assigned employee ID from the workforce directory."
+        },
+        "employeeCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Assigned employee login code."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated Firebase UID owning this task document."
+        },
+        "taskDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "ISO calendar date (YYYY-MM-DD) for which the task is scheduled."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Task headline or objective."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional supporting task notes."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the employee marked the task completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": ["employeeId", "employeeCode", "userId", "taskDate", "title", "completed", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily employee shift attendance record including check-in/out times and appended end-of-shift notes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated Firebase UID syncing the attendance record."
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Assigned employee ID."
+        },
+        "employeeCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Assigned employee login code."
+        },
+        "attendanceDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "ISO shift calendar date (YYYY-MM-DD)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["present", "checked_out", "extended"],
+          "description": "Current shift attendance state."
+        },
+        "checkInAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO check-in timestamp."
+        },
+        "checkOutAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO check-out timestamp."
+        },
+        "elapsedSeconds": {
+          "type": "number",
+          "description": "Accumulated active shift seconds."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Employee end-of-shift reports or highlights appended on Leave."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "employeeId", "employeeCode", "attendanceDate", "status", "elapsedSeconds", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/project_inquiries/{inquiryId}": {
+      "schema": {
+        "$ref": "#/entities/ProjectInquiry"
+      },
+      "description": "Confidential client inquiries, workspace sync records, and creative consultation requests."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user account records, strictly isolated per user UID."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
+      "description": "Privileged administrator verification documents."
+    },
+    "/daily_tasks/{taskId}": {
+      "schema": {
+        "$ref": "#/entities/DailyTask"
+      },
+      "description": "Employee daily tasks scoped by employeeId, taskDate, and Firebase auth UID."
+    },
+    "/employee_attendance/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/AttendanceRecord"
+      },
+      "description": "Employee attendance documents storing shift state, duration, and end-of-shift notes."
+    }
+  }
+}

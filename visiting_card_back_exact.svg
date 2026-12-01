@@ -1,0 +1,28 @@
+<svg width="1280" height="720" viewBox="0 0 1280 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Pure White Card Background -->
+  <rect width="1280" height="720" fill="#FFFFFF"/>
+
+  <!-- Subtle Outer Border for clean edge definition -->
+  <rect x="2" y="2" width="1276" height="716" stroke="#F1F5F9" stroke-width="2"/>
+
+  <!-- Upper Content: Cleanly positioned without the camera clapper logo -->
+  <g transform="translate(140, 160)">
+    <!-- NOVO PRODUCTION (Bold, Black, Modern Sans) -->
+    <text x="0" y="70" fill="#242220" font-family="system-ui, -apple-system, 'Plus Jakarta Sans', sans-serif" font-size="56" font-weight="900" letter-spacing="1.5">NOVO PRODUCTION</text>
+
+    <!-- A TOUCH TO MULTIGENER -->
+    <text x="0" y="145" fill="#242220" font-family="system-ui, -apple-system, 'Plus Jakarta Sans', sans-serif" font-size="38" font-weight="800" letter-spacing="2.5">A TOUCH TO MULTIGENER</text>
+
+    <!-- By Appointment only (Elegant Script / Cursive) -->
+    <text x="0" y="225" fill="#242220" font-family="'Brush Script MT', 'Dancing Script', 'Caveat', cursive, serif" font-size="48" font-weight="600" font-style="italic">By Appointment only</text>
+  </g>
+
+  <!-- Bottom Left Contact & Studio Address -->
+  <g transform="translate(140, 560)" fill="#33302C" font-family="system-ui, -apple-system, 'Plus Jakarta Sans', sans-serif">
+    <!-- Email -->
+    <text x="0" y="40" font-size="35" font-weight="400" letter-spacing="0.5">debangsuchakraborty382@gmail.com</text>
+
+    <!-- Address -->
+    <text x="0" y="92" font-size="33" font-weight="400" letter-spacing="0.5">Telco Jamshedpur,Jharkhand-831004</text>
+  </g>
+</svg>

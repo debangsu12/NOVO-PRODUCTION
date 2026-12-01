@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Security Helper Primitives
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 't74270967@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Helpers (Strict Keys, Types, Sizes, and Patterns)
+    function isValidProjectInquiry(data) {
+      return data.keys().hasAll(['clientName', 'clientEmail', 'serviceCategory', 'serviceTitle', 'details'])
+        && data.keys().hasOnly([
+          'clientName', 'clientEmail', 'clientPhone',
+          'serviceCategory', 'serviceTitle', 'budget', 'timeline',
+          'details', 'userId', 'userEmail', 'linkedDriveFiles',
+          'googleDocId', 'calendarEventId', 'createdAt', 'status'
+        ])
+        && data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 100
+        && data.clientEmail is string && data.clientEmail.size() <= 100
+        && data.clientEmail.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$')
+        && (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 25))
+        && data.serviceCategory is string && data.serviceCategory.size() <= 50
+        && data.serviceTitle is string && data.serviceTitle.size() <= 100
+        && (!('budget' in data) || (data.budget is string && data.budget.size() <= 50))
+        && (!('timeline' in data) || (data.timeline is string && data.timeline.size() <= 50))
+        && data.details is string && data.details.size() <= 2000
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 100))
+        && (!('googleDocId' in data) || (data.googleDocId is string && data.googleDocId.size() <= 128))
+        && (!('calendarEventId' in data) || (data.calendarEventId is string && data.calendarEventId.size() <= 128))
+        && (!('linkedDriveFiles' in data) || (data.linkedDriveFiles is list && data.linkedDriveFiles.size() <= 20))
+        && (!('status' in data) || (data.status in ['pending', 'in_review', 'accepted', 'archived']));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'lastLoginAt'])
+        && data.uid is string && data.uid.size() <= 128 && data.uid == request.auth.uid
+        && data.email is string && data.email.size() <= 100
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500));
+    }
+
+    function isValidDailyTask(data) {
+      return data.keys().hasAll(['employeeId', 'employeeCode', 'userId', 'taskDate', 'title', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['employeeId', 'employeeCode', 'userId', 'taskDate', 'title', 'notes', 'completed', 'createdAt', 'updatedAt'])
+        && data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 128 && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 40
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId == request.auth.uid
+        && data.taskDate is string && data.taskDate.size() == 10 && data.taskDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.keys().hasAll(['userId', 'employeeId', 'employeeCode', 'attendanceDate', 'status', 'elapsedSeconds', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'employeeId', 'employeeCode', 'attendanceDate',
+          'status', 'checkInAt', 'checkOutAt', 'elapsedSeconds',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId == request.auth.uid
+        && data.employeeId is string && data.employeeId.size() >= 1 && data.employeeId.size() <= 128 && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 40
+        && data.attendanceDate is string && data.attendanceDate.size() == 10 && data.attendanceDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.status is string && data.status in ['present', 'checked_out', 'extended']
+        && (!('checkInAt' in data) || (data.checkInAt is string && data.checkInAt.size() <= 64))
+        && (!('checkOutAt' in data) || (data.checkOutAt is string && data.checkOutAt.size() <= 64))
+        && data.elapsedSeconds is number && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 86400
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    // 4. Confidential Project Inquiries & Briefings (Zero-Trust Privacy)
+    match /project_inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && (isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(inquiryId)
+        && isValidProjectInquiry(incoming())
+        && incoming().createdAt == request.time
+        && (!('userId' in incoming()) || (isSignedIn() && incoming().userId == request.auth.uid));
+      allow update: if isValidId(inquiryId)
+        && isAdmin()
+        && isValidProjectInquiry(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'details']);
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // 5. Private User Profiles (Isolated per Auth UID)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isOwner(userId) && isValidUser(incoming());
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 6. Administrator Roles (System-Managed)
+    match /admins/{adminId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 7. Employee Daily Tasks (Isolated per Auth UID + Employee + Date)
+    match /daily_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (request.auth.token.email == 't74270967@gmail.com' && request.auth.token.email_verified == true)
+      );
+      allow create: if isValidId(taskId)
+        && isVerifiedUser()
+        && isValidDailyTask(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(taskId)
+        && isVerifiedUser()
+        && isValidDailyTask(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().employeeId == existing().employeeId
+        && incoming().employeeCode == existing().employeeCode
+        && incoming().taskDate == existing().taskDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'completed', 'updatedAt'])
+        );
+      allow delete: if isValidId(taskId) && isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    // 8. Employee Shift Attendance Records & Shift Notes
+    match /employee_attendance/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (request.auth.token.email == 't74270967@gmail.com' && request.auth.token.email_verified == true)
+      );
+      allow create: if isValidId(recordId)
+        && isVerifiedUser()
+        && isValidAttendanceRecord(incoming())
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId)
+        && isVerifiedUser()
+        && isValidAttendanceRecord(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().employeeId == existing().employeeId
+        && incoming().employeeCode == existing().employeeCode
+        && incoming().attendanceDate == existing().attendanceDate
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'checkInAt', 'checkOutAt', 'elapsedSeconds', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // 9. System Health Check
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

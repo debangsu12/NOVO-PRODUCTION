@@ -1,7 +1,15 @@
-import React, { useEffect } from 'react';
-import { X, CheckCircle2, Clock, Wrench, Target, Sparkles, ArrowRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Info, Sparkles, ArrowRight, Plus, Check, Lock } from 'lucide-react';
 import { ServiceItem } from '../types/service';
 import { ClapperboardMark } from './Logo';
+import { useCart } from '../context/CartContext';
+import { dispatchCartAddAnimation } from './FloatingCartBadgePortal';
+import {
+  PRODUCT_CATALOG,
+  findRenewedCatalogProduct,
+  stripCatalogCodePrefix,
+  formatINR,
+} from '../data/productsData';
 
 interface ServiceDetailModalProps {
   service: ServiceItem | null;
@@ -14,7 +22,9 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
   onClose,
   onBookPackage,
 }) => {
-  // Close on Escape key
+  const { addToCart } = useCart();
+  const [isAdded, setIsAdded] = useState(false);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -31,169 +41,232 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
 
   if (!service) return null;
 
-  const savings = service.originalPriceINR - service.salePriceINR;
+  const serviceCode = stripCatalogCodePrefix((service as ServiceItem & { code?: string }).code || service.id || '');
+  const matchedProduct =
+    findRenewedCatalogProduct(serviceCode) ||
+    PRODUCT_CATALOG.find(
+      (p) =>
+        stripCatalogCodePrefix(p.code) === serviceCode ||
+        p.name.toLowerCase() === service.title.toLowerCase()
+    );
+
+  const isPriceNotSet = Boolean(matchedProduct?.priceNotSet);
+  const originalPrice = matchedProduct ? matchedProduct.cost : service.originalPriceINR;
+  const finalPrice = matchedProduct ? matchedProduct.sale : service.salePriceINR;
+  const isPriceMissing = !isPriceNotSet && (originalPrice <= 0 || finalPrice <= 0);
+  const isCartBlocked = isPriceNotSet || isPriceMissing;
+  const canAddToCart = Boolean(matchedProduct && matchedProduct.storefrontVisible && !isCartBlocked);
+  const discountPct = !isCartBlocked ? (matchedProduct ? matchedProduct.discountPct : service.discountPercentage) : null;
+  const savings = !isCartBlocked ? Math.max(0, originalPrice - finalPrice) : 0;
 
   return (
-    <div 
-      className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200"
+    <div
+      className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xl flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-service-title"
+      onClick={onClose}
     >
-      <div 
-        className="relative bg-white rounded-xl border border-[#E5DCD5] shadow-2xl max-w-2xl w-full overflow-hidden text-left animate-in zoom-in-95 duration-200"
+      <div
+        className="relative bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-2xl border border-white/60 dark:border-white/10 shadow-[0_20px_60px_0_rgba(31,38,135,0.14)] rounded-3xl max-w-2xl w-full overflow-hidden text-left animate-in zoom-in-95 duration-200 my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="bg-[#FFF5F0] border-b border-[#E5DCD5] p-6 pr-14 relative">
-          <div className="flex items-center gap-3 mb-2">
+        <div className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/60 dark:border-slate-800/80 p-6 pr-14 relative">
+          <div className="flex items-center gap-2.5 mb-2.5 flex-wrap">
             <ClapperboardMark size={22} />
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#2A8080] bg-[#2A8080]/15 px-2.5 py-0.5 rounded">
-              {service.categoryLabel}
+            {matchedProduct?.code && (
+              <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-200 bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 rounded">
+                {matchedProduct.code}
+              </span>
+            )}
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300 bg-teal-500/10 px-2.5 py-0.5 rounded-full border border-teal-500/20">
+              {matchedProduct?.category || service.categoryLabel}
             </span>
-            <span className="text-[10px] font-bold text-[#C04020] bg-[#C04020]/15 px-2.5 py-0.5 rounded">
-              {service.discountPercentage}% OFF Active Special
-            </span>
+            {isPriceNotSet ? (
+              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-2.5 py-0.5 rounded-full">
+                Price on request
+              </span>
+            ) : !isPriceMissing && discountPct && discountPct > 0 ? (
+              <span className="text-[10px] font-semibold text-orange-600 dark:text-orange-400 bg-orange-500/15 px-2.5 py-0.5 rounded-full border border-orange-500/25">
+                {discountPct}% OFF
+              </span>
+            ) : null}
           </div>
 
-          <h3 id="modal-service-title" className="font-display text-2xl sm:text-3xl font-bold text-[#1A2E30] leading-tight">
-            {service.title}
+          <h3 id="modal-service-title" className="font-sans font-bold text-2xl sm:text-3xl text-[#0F172A] dark:text-[#F8FAFC] leading-tight">
+            {matchedProduct?.name || service.title}
           </h3>
-          <p className="text-xs sm:text-sm text-[#536060] mt-1.5 leading-relaxed">
-            {service.tagline}
-          </p>
 
           <button
             onClick={onClose}
             aria-label="Close dialog"
-            className="absolute top-5 right-5 p-2 rounded-full text-[#536060] hover:text-[#1A2E30] hover:bg-white/80 transition-colors"
+            className="absolute top-5 right-5 w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 flex items-center justify-center transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
-          
-          {/* Service Image Preview if available */}
+        <div className="p-6 space-y-5 max-h-[65vh] overflow-y-auto">
           {service.image && (
-            <div className="rounded-lg overflow-hidden border border-[#E5DCD5] aspect-16/9 bg-[#FFE8DC]">
+            <div className="rounded-2xl overflow-hidden border border-slate-200/60 dark:border-slate-800/80 aspect-16/9 w-full bg-slate-100 dark:bg-slate-900">
               <img
                 src={service.image}
                 alt={service.title}
                 className="w-full h-full object-cover"
+                loading="lazy"
+                decoding="async"
+                width={800}
+                height={450}
                 referrerPolicy="no-referrer"
               />
             </div>
           )}
 
-          {/* Pricing Card */}
-          <div className="bg-[#FFE8DC]/40 border border-[#E5DCD5] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <p className="text-xs text-[#536060] font-medium">Standard Investment</p>
-              <div className="flex items-baseline gap-2 mt-0.5">
-                <span className="text-sm text-[#536060] line-through tabular-nums">
-                  ₹{service.originalPriceINR.toLocaleString('en-IN')}
-                </span>
-                <span className="font-display text-3xl font-bold text-[#1A2E30] tabular-nums">
-                  ₹{service.salePriceINR.toLocaleString('en-IN')}
-                </span>
-                <span className="text-xs font-semibold text-[#2A8080]">
-                  (Save ₹{savings.toLocaleString('en-IN')})
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-xs text-[#536060] sm:text-right">
-              <Clock className="w-4 h-4 text-[#2A8080]" />
+          {/* Price Box */}
+          <div className="bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {isPriceNotSet ? (
               <div>
-                <span className="font-semibold text-[#1A2E30] block">Estimated Turnaround</span>
-                <span>{service.turnaround}</span>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Pricing</p>
+                <p className="font-sans text-xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">
+                  Price on request
+                </p>
               </div>
-            </div>
-          </div>
-
-          {/* Detailed Narrative */}
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[#1A2E30] mb-2">
-              Scope of Work &amp; Architecture
-            </h4>
-            <p className="text-sm text-[#536060] leading-relaxed">
-              {service.description}
-            </p>
-          </div>
-
-          {/* Key Deliverables */}
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[#1A2E30] mb-3">
-              Included Deliverables
-            </h4>
-            <ul className="grid grid-cols-1 gap-2.5">
-              {service.deliverables.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2.5 text-xs text-[#1A2E30] bg-[#FFF5F0]/60 p-2.5 rounded border border-[#E5DCD5]/70">
-                  <CheckCircle2 className="w-4 h-4 text-[#2A8080] shrink-0 mt-0.5" />
-                  <span className="leading-snug">{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Technical Toolchain & Target Profile */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-            <div className="p-3.5 bg-white rounded border border-[#E5DCD5]">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1A2E30] mb-2">
-                <Wrench className="w-3.5 h-3.5 text-[#2A8080]" />
-                <span>Software Toolchain</span>
+            ) : isPriceMissing ? (
+              <div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Pricing</p>
+                <p className="font-sans text-xl font-extrabold text-rose-600 dark:text-rose-400 mt-0.5">
+                  Price unavailable
+                </p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {service.software.map((sw, sIdx) => (
-                  <span key={sIdx} className="text-[11px] bg-[#FFF5F0] text-[#1A2E30] px-2 py-0.5 rounded border border-[#E5DCD5]">
-                    {sw}
+            ) : (
+              <div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Catalog Pricing</p>
+                <div className="flex items-baseline gap-2.5 mt-0.5 flex-wrap">
+                  <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#1A1D20] dark:text-white tabular-nums">
+                    {matchedProduct?.pricingRule === 'photo_per_4'
+                      ? `Rs ${Math.round(finalPrice)} per up to 4 images`
+                      : formatINR(finalPrice)}
                   </span>
+                  {savings > 0 && (
+                    <span className="text-sm text-slate-400 line-through tabular-nums font-mono">
+                      {formatINR(originalPrice)}
+                    </span>
+                  )}
+                  {savings > 0 && discountPct && discountPct > 0 && (
+                    <span className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                      ({discountPct}% OFF)
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="text-xs text-slate-600 dark:text-slate-300 sm:text-right">
+              <span className="font-semibold text-[#1A1D20] dark:text-white block">Category</span>
+              <span className="text-slate-500 dark:text-slate-400">
+                {matchedProduct?.category || service.categoryLabel}
+              </span>
+            </div>
+          </div>
+
+          {/* About this product */}
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              About this product
+            </h4>
+            <div className="space-y-2.5">
+              {(matchedProduct?.bio || service.description)
+                .split(/\n\n+/)
+                .map((para) => para.trim())
+                .filter(Boolean)
+                .map((para, idx) => (
+                  <p key={idx} className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {para}
+                  </p>
                 ))}
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-white rounded border border-[#E5DCD5]">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#1A2E30] mb-2">
-                <Target className="w-3.5 h-3.5 text-[#2A8080]" />
-                <span>Ideal Profile</span>
-              </div>
-              <p className="text-xs text-[#536060] leading-relaxed">
-                {service.idealFor}
-              </p>
             </div>
           </div>
 
-          {/* Highlight feature banner */}
-          <div className="p-3.5 rounded bg-[#2A8080]/10 border border-[#2A8080]/20 flex items-start gap-3">
-            <Sparkles className="w-4 h-4 text-[#2A8080] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-xs font-bold text-[#1A2E30]">Agency Signature Benchmark</p>
-              <p className="text-xs text-[#536060] mt-0.5 leading-snug">
-                {service.highlightFeature}
-              </p>
+          {/* What you get */}
+          {(Boolean(matchedProduct?.whatYouGet?.length) ||
+            matchedProduct?.pricingRule === 'photo_per_4' ||
+            matchedProduct?.pricingRule === 'video_over_300s') && (
+            <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/80 space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                What you get
+              </h4>
+              {matchedProduct?.whatYouGet && matchedProduct.whatYouGet.length > 0 && (
+                <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-300">
+                  {matchedProduct.whatYouGet.map((bullet, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-teal-600 dark:bg-teal-400 shrink-0" />
+                      <span>{bullet}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {matchedProduct?.pricingRule === 'photo_per_4' && (
+                <p className="text-xs font-medium text-teal-700 dark:text-teal-300 pt-1">
+                  Each unit covers up to 4 images.
+                </p>
+              )}
+              {matchedProduct?.pricingRule === 'video_over_300s' && (
+                <p className="text-xs font-medium text-teal-700 dark:text-teal-300 pt-1">
+                  Videos longer than 5 minutes in total cost double.
+                </p>
+              )}
             </div>
-          </div>
-
+          )}
         </div>
 
-        {/* Modal Actions Footer */}
-        <div className="bg-[#FFF5F0] border-t border-[#E5DCD5] p-5 flex items-center justify-between gap-4">
+        {/* Footer */}
+        <div className="bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/60 dark:border-slate-800/80 p-5 flex flex-wrap items-center justify-between gap-3">
           <button
             onClick={onClose}
-            className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#536060] hover:text-[#1A2E30] bg-transparent"
+            className="px-4 py-2 text-xs font-semibold rounded-full text-slate-600 dark:text-slate-300 hover:text-[#1A1D20] dark:hover:text-white bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-xs"
           >
             Close Details
           </button>
 
-          <button
-            onClick={() => onBookPackage(service)}
-            className="px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-white bg-[#C04020] hover:bg-[#9e3217] rounded shadow-sm hover:shadow transition-all inline-flex items-center gap-2"
-          >
-            <span>Proceed with Package</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {canAddToCart && matchedProduct ? (
+              <button
+                onClick={(e) => {
+                  addToCart(matchedProduct, 1);
+                  dispatchCartAddAnimation(e, '+1', matchedProduct.code);
+                  setIsAdded(true);
+                  setTimeout(() => setIsAdded(false), 2000);
+                }}
+                className={`px-4 py-2 text-xs font-bold rounded-full transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-xs ${
+                  isAdded
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 border border-teal-500/30'
+                }`}
+              >
+                {isAdded ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>{isAdded ? 'Added to Cart' : 'Add to Cart'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="px-4 py-2 text-xs font-bold rounded-full bg-stone-200 dark:bg-slate-800 text-stone-500 dark:text-slate-400 inline-flex items-center gap-1.5 cursor-not-allowed opacity-70"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isPriceNotSet ? 'Price on request' : 'Price unavailable'}</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => onBookPackage(service)}
+              className="px-5 py-2 text-xs font-semibold rounded-full text-white bg-teal-600 hover:bg-teal-700 transition-all inline-flex items-center gap-2 shadow-md shadow-teal-600/25 cursor-pointer"
+            >
+              <span>Request / Book</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
