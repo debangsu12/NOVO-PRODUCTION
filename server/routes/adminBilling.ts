@@ -141,8 +141,18 @@ interface CreateInvoiceInput {
   clientPhone?: string;
   clientEmail?: string;
   items?: Array<{
+    isCustom?: boolean;
+    unitLabel?: string;
+    name?: string;
     code?: string;
     qty?: number;
+    sale?: number;
+    cost?: number;
+    configNote?: string;
+    itemRef?: string;
+    rentalFrom?: string;
+    rentalTo?: string;
+    depositAmount?: number;
     customSalePrice?: number;
     imageCount?: number;
     clipLengths?: number[];
@@ -154,6 +164,13 @@ interface CreateInvoiceInput {
   paymentStatus?: string;
   amountPaid?: number;
   notes?: string;
+}
+
+function isValidIsoCalendarDate(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
 class BillingValidationError extends Error {
@@ -219,6 +236,12 @@ function createBillingInvoiceInTx(
     lineTotal: number;
     isService: boolean;
     pricingRule: PricingRule;
+    isCustom?: boolean;
+    unitLabel?: string;
+    itemRef?: string;
+    rentalFrom?: string;
+    rentalTo?: string;
+    depositAmount?: number;
     imageCount?: number;
     units?: number;
     clipLengths?: number[];
@@ -228,6 +251,128 @@ function createBillingInvoiceInTx(
   }> = [];
 
   for (const item of rawItems) {
+    if (item?.isCustom === true) {
+      const customName = typeof item.name === 'string' ? item.name.trim() : '';
+      if (!customName || customName.length < 1 || customName.length > 120) {
+        throw new BillingValidationError('Custom item name is required and must be 1 to 120 characters.');
+      }
+
+      if (typeof item.qty !== 'number' || !Number.isFinite(item.qty)) {
+        throw new BillingValidationError(`Quantity for "${customName}" must be a valid positive number.`);
+      }
+      if (Math.abs(item.qty * 1000 - Math.round(item.qty * 1000)) > 1e-6) {
+        throw new BillingValidationError(`Quantity for "${customName}" can have at most 3 decimal places.`);
+      }
+      const cleanQty = Math.round(item.qty * 1000) / 1000;
+      if (cleanQty <= 0 || cleanQty > 100000) {
+        throw new BillingValidationError(`Quantity for "${customName}" must be greater than 0 and at most 100,000.`);
+      }
+
+      const unitLabel = typeof item.unitLabel === 'string' ? item.unitLabel.trim() : '';
+      if (!unitLabel || unitLabel.length < 1 || unitLabel.length > 30) {
+        throw new BillingValidationError(`Unit type for "${customName}" is required (1 to 30 characters).`);
+      }
+
+      if (typeof item.sale !== 'number' || !Number.isFinite(item.sale) || item.sale <= 0 || item.sale > 10_000_000) {
+        throw new BillingValidationError(`Rate per unit for "${customName}" must be greater than 0 and at most 10,000,000.`);
+      }
+      const sale = round2(item.sale);
+      if (sale <= 0 || sale > 10_000_000) {
+        throw new BillingValidationError(`Rate per unit for "${customName}" must be greater than 0 and at most 10,000,000.`);
+      }
+
+      let cost = sale;
+      if (item.cost !== undefined && item.cost !== null) {
+        if (typeof item.cost !== 'number' || !Number.isFinite(item.cost) || item.cost < 0) {
+          throw new BillingValidationError(`Original price / MRP for "${customName}" must be a valid non-negative number.`);
+        }
+        const parsedCost = round2(item.cost);
+        if (parsedCost < sale) {
+          throw new BillingValidationError(`Original price / MRP for "${customName}" must be greater than or equal to the rate.`);
+        }
+        cost = parsedCost;
+      }
+
+      if (item.configNote !== undefined && item.configNote !== null && typeof item.configNote !== 'string') {
+        throw new BillingValidationError(`Note for "${customName}" must be text.`);
+      }
+      const configNote = typeof item.configNote === 'string' ? item.configNote.trim() : '';
+      if (configNote.length > 200) {
+        throw new BillingValidationError(`Note for "${customName}" must be at most 200 characters.`);
+      }
+
+      if (item.itemRef !== undefined && item.itemRef !== null && typeof item.itemRef !== 'string') {
+        throw new BillingValidationError(`Item ID for "${customName}" must be text.`);
+      }
+      const itemRef = typeof item.itemRef === 'string' ? item.itemRef.trim() : '';
+      if (itemRef.length > 40) {
+        throw new BillingValidationError(`Item ID for "${customName}" must be at most 40 characters.`);
+      }
+
+      if (item.rentalFrom !== undefined && item.rentalFrom !== null && typeof item.rentalFrom !== 'string') {
+        throw new BillingValidationError(`Rental from date for "${customName}" must be a valid YYYY-MM-DD date.`);
+      }
+      if (item.rentalTo !== undefined && item.rentalTo !== null && typeof item.rentalTo !== 'string') {
+        throw new BillingValidationError(`Return by date for "${customName}" must be a valid YYYY-MM-DD date.`);
+      }
+      const rentalFrom = typeof item.rentalFrom === 'string' ? item.rentalFrom.trim() : '';
+      const rentalTo = typeof item.rentalTo === 'string' ? item.rentalTo.trim() : '';
+      if (rentalFrom && !isValidIsoCalendarDate(rentalFrom)) {
+        throw new BillingValidationError(`Rental from date for "${customName}" must be a valid YYYY-MM-DD date.`);
+      }
+      if (rentalTo && !isValidIsoCalendarDate(rentalTo)) {
+        throw new BillingValidationError(`Return by date for "${customName}" must be a valid YYYY-MM-DD date.`);
+      }
+      if (rentalFrom && rentalTo && rentalTo < rentalFrom) {
+        throw new BillingValidationError(`Return by date for "${customName}" cannot be earlier than Rental from date.`);
+      }
+
+      let depositAmount: number | undefined;
+      if (item.depositAmount !== undefined && item.depositAmount !== null) {
+        if (
+          typeof item.depositAmount !== 'number' ||
+          !Number.isFinite(item.depositAmount) ||
+          item.depositAmount < 0 ||
+          item.depositAmount > 10_000_000
+        ) {
+          throw new BillingValidationError(`Refundable deposit for "${customName}" must be between 0 and 10,000,000.`);
+        }
+        depositAmount = round2(item.depositAmount);
+      }
+
+      const unitSalePaise = toPaise(sale);
+      const unitCostPaise = toPaise(cost);
+      const lineSalePaise = Math.round(unitSalePaise * cleanQty);
+      const lineTotal = fromPaise(lineSalePaise);
+      const discAmt = round2(Math.max(0, cost - sale));
+      const disc = cost > sale && unitCostPaise > 0
+        ? round2(((unitCostPaise - unitSalePaise) / unitCostPaise) * 100)
+        : 0;
+
+      resolvedItems.push({
+        productId: '',
+        sku: '',
+        code: '',
+        name: customName,
+        qty: cleanQty,
+        cost,
+        disc,
+        discAmt,
+        sale,
+        lineTotal,
+        isService: true,
+        pricingRule: 'fixed',
+        isCustom: true,
+        unitLabel,
+        ...(configNote ? { configNote } : {}),
+        ...(itemRef ? { itemRef } : {}),
+        ...(rentalFrom ? { rentalFrom } : {}),
+        ...(rentalTo ? { rentalTo } : {}),
+        ...(depositAmount !== undefined ? { depositAmount } : {}),
+      });
+      continue;
+    }
+
     const rawCode = cleanStr(item?.code, 40).toUpperCase();
     const code = stripCatalogCodePrefix(rawCode);
     const qty = Number(item?.qty);
@@ -391,8 +536,13 @@ function createBillingInvoiceInTx(
   let grossPaise = 0;
   let salePaise = 0;
   for (const item of resolvedItems) {
-    grossPaise += toPaise(item.cost) * item.qty;
-    salePaise += toPaise(item.sale) * item.qty;
+    if (item.isCustom) {
+      grossPaise += Math.round(toPaise(item.cost) * item.qty);
+      salePaise += Math.round(toPaise(item.sale) * item.qty);
+    } else {
+      grossPaise += toPaise(item.cost) * item.qty;
+      salePaise += toPaise(item.sale) * item.qty;
+    }
   }
   const catalogDiscountPaise = Math.max(0, grossPaise - salePaise);
   const netPaise = Math.max(0, grossPaise - catalogDiscountPaise);
@@ -521,6 +671,7 @@ function createBillingInvoiceInTx(
   `);
 
   for (const item of resolvedItems) {
+    if (item.isCustom) continue;
     insertOrderItem.run(
       generateId('oi'),
       orderId,
@@ -974,6 +1125,25 @@ router.post('/billing/invoices', requirePermission('payments.manage'), (req, res
         },
         ipAddress: req.ip || '',
       });
+      const customLines = Array.isArray(result.invoice.items)
+        ? (result.invoice.items as Array<Record<string, unknown>>).filter((it) => it.isCustom === true)
+        : [];
+      if (customLines.length > 0) {
+        logAuditEvent({
+          employeeId: actor.id,
+          employeeCode: actor.employeeCode,
+          action: 'INVOICE_CUSTOM_LINES_ADDED',
+          module: 'Finance',
+          targetType: 'billing_invoice',
+          targetId: String(result.invoice.id),
+          details: {
+            invoiceNumber: result.invoice.invoice_number,
+            customLineCount: customLines.length,
+            customLineNames: customLines.map((it) => String(it.name || '')),
+          },
+          ipAddress: req.ip || '',
+        });
+      }
     }
     res.status(result.alreadySynced ? 200 : 201).json({
       invoice: result.invoice,
@@ -1037,6 +1207,25 @@ router.post('/billing/invoices/sync', requirePermission('payments.manage'), (req
           },
           ipAddress: req.ip || '',
         });
+        const customLines = Array.isArray(outcome.invoice.items)
+          ? (outcome.invoice.items as Array<Record<string, unknown>>).filter((it) => it.isCustom === true)
+          : [];
+        if (customLines.length > 0) {
+          logAuditEvent({
+            employeeId: actor.id,
+            employeeCode: actor.employeeCode,
+            action: 'INVOICE_CUSTOM_LINES_ADDED',
+            module: 'Finance',
+            targetType: 'billing_invoice',
+            targetId: String(outcome.invoice.id),
+            details: {
+              invoiceNumber: outcome.invoice.invoice_number,
+              customLineCount: customLines.length,
+              customLineNames: customLines.map((it) => String(it.name || '')),
+            },
+            ipAddress: req.ip || '',
+          });
+        }
       }
       results.push({
         clientOfflineId: offlineId,

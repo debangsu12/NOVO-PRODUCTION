@@ -22,6 +22,8 @@ import {
   ArrowLeft,
   CreditCard,
   CloudUpload,
+  Star,
+  X,
 } from 'lucide-react';
 import { adminApi } from '../../lib/adminApi';
 import {
@@ -82,6 +84,12 @@ interface BillLineItem {
   disc: number | null;
   discAmt: number;
   sale: number;
+  isCustom?: boolean;
+  unitLabel?: string;
+  itemRef?: string;
+  rentalFrom?: string;
+  rentalTo?: string;
+  depositAmount?: number;
   customSalePrice?: number;
   pricingRule?: PricingRule;
   imageCount?: number;
@@ -134,6 +142,72 @@ interface PreviewInvoiceModel {
 
 const OFFLINE_CACHE_KEY = 'novo_studio_offline_cache_v1';
 const OFFLINE_QUEUE_KEY = 'novo_studio_offline_queue_v1';
+const USUAL_CUSTOM_ITEMS_KEY = 'novo_studio_usual_custom_items_v1';
+const MAX_USUAL_CUSTOM_ITEMS = 50;
+
+const CUSTOM_UNIT_PRESETS = ['Piece', 'Day', 'Hour', 'Week', 'Month', 'Set', 'Pack', 'GB', 'Event'] as const;
+const CUSTOM_UNIT_TYPED_OPTION = 'Custom (typed)';
+
+interface UsualCustomItem {
+  name: string;
+  unitLabel: string;
+  rate: number;
+  cost?: number;
+  uses: number;
+  pinned?: boolean;
+}
+
+function sortUsualCustomItems(list: UsualCustomItem[]): UsualCustomItem[] {
+  return [...list].sort((a, b) => {
+    const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    if (pinDiff !== 0) return pinDiff;
+    const usesDiff = (b.uses || 0) - (a.uses || 0);
+    if (usesDiff !== 0) return usesDiff;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function loadUsualCustomItems(): UsualCustomItem[] {
+  try {
+    const raw = localStorage.getItem(USUAL_CUSTOM_ITEMS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid: UsualCustomItem[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const name = typeof entry.name === 'string' ? entry.name.trim().slice(0, 120) : '';
+      const unitLabel = typeof entry.unitLabel === 'string' ? entry.unitLabel.trim().slice(0, 30) : '';
+      const rate = Number(entry.rate);
+      if (!name || !unitLabel || !Number.isFinite(rate) || rate <= 0 || rate > 10_000_000) continue;
+      const rawCost = entry.cost !== undefined && entry.cost !== null ? Number(entry.cost) : NaN;
+      const cost = Number.isFinite(rawCost) && rawCost >= rate && rawCost <= 10_000_000 ? round2(rawCost) : undefined;
+      const uses = Number.isFinite(Number(entry.uses)) && Number(entry.uses) >= 1 ? Math.floor(Number(entry.uses)) : 1;
+      valid.push({
+        name,
+        unitLabel,
+        rate: round2(rate),
+        ...(cost !== undefined ? { cost } : {}),
+        uses,
+        pinned: Boolean(entry.pinned),
+      });
+    }
+    return sortUsualCustomItems(valid).slice(0, MAX_USUAL_CUSTOM_ITEMS);
+  } catch {
+    return [];
+  }
+}
+
+function saveUsualCustomItems(list: UsualCustomItem[]): void {
+  try {
+    localStorage.setItem(
+      USUAL_CUSTOM_ITEMS_KEY,
+      JSON.stringify(sortUsualCustomItems(list).slice(0, MAX_USUAL_CUSTOM_ITEMS))
+    );
+  } catch {
+    // ignore storage quota or disabled localStorage
+  }
+}
 
 const DEFAULT_STUDIO_SETTINGS: Record<string, string> = {
   billing_brand_name: 'NOVO PRODUCTIONS',
@@ -163,6 +237,60 @@ function fmtInr(n: number): string {
       maximumFractionDigits: 2,
     })
   );
+}
+
+function getLineSalePaise(item: BillLineItem): number {
+  const unitSalePaise = toPaise(item.sale);
+  if (item.isCustom) {
+    const qty = Math.max(0.01, Math.round((Number(item.qty) || 0) * 1000) / 1000);
+    return Math.round(unitSalePaise * qty);
+  }
+  const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+  return unitSalePaise * qty;
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatShortDisplayDate(isoDate?: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const monthName = MONTHS_SHORT[m - 1];
+  if (!monthName) return isoDate;
+  return `${String(d).padStart(2, '0')} ${monthName} ${y}`;
+}
+
+function countInclusiveRentalDays(fromDate: string, toDate: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) return null;
+  const [fy, fm, fd] = fromDate.split('-').map(Number);
+  const [ty, tm, td] = toDate.split('-').map(Number);
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  if (toUtc < fromUtc) return null;
+  return Math.round((toUtc - fromUtc) / 86400000) + 1;
+}
+
+function getCustomRateLineText(item: BillLineItem): string {
+  const lineRupees = fromPaise(getLineSalePaise(item));
+  return `${item.qty} ${item.unitLabel || 'Unit'} x Rs ${Number(item.sale || 0).toFixed(2)} = Rs ${lineRupees.toFixed(2)}`;
+}
+
+function getCustomDetailSubLines(item: BillLineItem): string[] {
+  const lines: string[] = [];
+  if (item.itemRef) lines.push(`ID: ${item.itemRef}`);
+  if (item.rentalFrom && item.rentalTo) {
+    lines.push(`Rental: ${formatShortDisplayDate(item.rentalFrom)} to ${formatShortDisplayDate(item.rentalTo)}`);
+  } else if (item.rentalFrom) {
+    lines.push(`Rental from: ${formatShortDisplayDate(item.rentalFrom)}`);
+  } else if (item.rentalTo) {
+    lines.push(`Return by: ${formatShortDisplayDate(item.rentalTo)}`);
+  }
+  if (typeof item.depositAmount === 'number' && item.depositAmount > 0) {
+    const depFmt = Number.isInteger(item.depositAmount)
+      ? String(item.depositAmount)
+      : item.depositAmount.toFixed(2);
+    lines.push(`Refundable deposit: Rs ${depFmt} (not included in total)`);
+  }
+  return lines;
 }
 
 function normalizeCustomerKey(phone: string, email: string): string {
@@ -230,13 +358,29 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
   const [clientPhone, setClientPhone] = useState('');
   const [clientEmail, setClientEmail] = useState('');
 
-  // Section 2: Product Entry
+  // Section 2: Product Entry & Custom Item Entry
+  const [entryMode, setEntryMode] = useState<'catalogue' | 'custom'>('catalogue');
   const [productQuery, setProductQuery] = useState('');
   const [qtyInput, setQtyInput] = useState<string>('1');
   const [customPriceInput, setCustomPriceInput] = useState<string>('');
   const [imageCountInput, setImageCountInput] = useState<string>('4');
   const [clipLengthInputs, setClipLengthInputs] = useState<string[]>(['60']);
   const [entryFeedback, setEntryFeedback] = useState('Select or enter a product code. Details load automatically.');
+
+  const [customItemName, setCustomItemName] = useState('');
+  const [customUnitSelect, setCustomUnitSelect] = useState<string>('Piece');
+  const [customUnitLabel, setCustomUnitLabel] = useState('Piece');
+  const [customQtyInput, setCustomQtyInput] = useState('1');
+  const [customRateInput, setCustomRateInput] = useState('');
+  const [customCostInput, setCustomCostInput] = useState('');
+  const [customNoteInput, setCustomNoteInput] = useState('');
+  const [customItemRefInput, setCustomItemRefInput] = useState('');
+  const [customRentalFrom, setCustomRentalFrom] = useState('');
+  const [customRentalTo, setCustomRentalTo] = useState('');
+  const [customDepositInput, setCustomDepositInput] = useState('');
+  const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
+  const [usualCustomItems, setUsualCustomItems] = useState<UsualCustomItem[]>(() => loadUsualCustomItems());
+  const [showCustomNameSuggestions, setShowCustomNameSuggestions] = useState(false);
 
   // Section 3: Line Items
   const [items, setItems] = useState<BillLineItem[]>([]);
@@ -374,13 +518,29 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
           clientName: inv.clientName,
           clientPhone: inv.clientPhone,
           clientEmail: inv.clientEmail,
-          items: inv.items.map((it) => ({
-            code: it.code,
-            qty: it.qty,
-            customSalePrice: it.customSalePrice,
-            ...(it.imageCount !== undefined ? { imageCount: it.imageCount } : {}),
-            ...(it.clipLengths !== undefined ? { clipLengths: it.clipLengths } : {}),
-          })),
+          items: inv.items.map((it) =>
+            it.isCustom
+              ? {
+                  isCustom: true,
+                  name: it.name,
+                  unitLabel: it.unitLabel || 'Piece',
+                  qty: it.qty,
+                  sale: it.sale,
+                  ...(it.cost !== undefined && it.cost > it.sale ? { cost: it.cost } : {}),
+                  ...(it.configNote ? { configNote: it.configNote } : {}),
+                  ...(it.itemRef ? { itemRef: it.itemRef } : {}),
+                  ...(it.rentalFrom ? { rentalFrom: it.rentalFrom } : {}),
+                  ...(it.rentalTo ? { rentalTo: it.rentalTo } : {}),
+                  ...(it.depositAmount !== undefined && it.depositAmount > 0 ? { depositAmount: it.depositAmount } : {}),
+                }
+              : {
+                  code: it.code,
+                  qty: it.qty,
+                  customSalePrice: it.customSalePrice,
+                  ...(it.imageCount !== undefined ? { imageCount: it.imageCount } : {}),
+                  ...(it.clipLengths !== undefined ? { clipLengths: it.clipLengths } : {}),
+                }
+          ),
           extraDiscount: inv.calc.extra,
           gstRate: inv.gstRate,
           pointsToRedeem: inv.calc.redeem,
@@ -525,11 +685,17 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
     let grossPaise = 0;
     let salePaise = 0;
     for (const item of items) {
-      const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
       const unitSalePaise = toPaise(item.sale);
       const unitGrossPaise = item.cost > 0 ? Math.max(toPaise(item.cost), unitSalePaise) : unitSalePaise;
-      grossPaise += unitGrossPaise * qty;
-      salePaise += unitSalePaise * qty;
+      if (item.isCustom) {
+        const qty = Math.max(0.01, Math.round((Number(item.qty) || 0) * 1000) / 1000);
+        grossPaise += Math.round(unitGrossPaise * qty);
+        salePaise += Math.round(unitSalePaise * qty);
+      } else {
+        const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+        grossPaise += unitGrossPaise * qty;
+        salePaise += unitSalePaise * qty;
+      }
     }
 
     const discountPaise = Math.max(0, grossPaise - salePaise);
@@ -794,9 +960,287 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
     setEntryFeedback(`Added ${q} × ${matchedProduct.code}. Enter another code or preview the bill.`);
   };
 
+  const syncRentalQuantityIfDay = (nextUnit: string, nextFrom: string, nextTo: string) => {
+    setCustomFieldErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.rentalTo;
+      return copy;
+    });
+    if (nextFrom && nextTo) {
+      if (nextTo < nextFrom) {
+        setCustomFieldErrors((prev) => ({
+          ...prev,
+          rentalTo: 'Return by date must be the same day or later than Rental from date.',
+        }));
+        return;
+      }
+      if (nextUnit.trim().toLowerCase() === 'day') {
+        const days = countInclusiveRentalDays(nextFrom, nextTo);
+        if (days !== null) {
+          setCustomQtyInput(String(days));
+          setCustomFieldErrors((prev) => {
+            const copy = { ...prev };
+            delete copy.qty;
+            return copy;
+          });
+        }
+      }
+    }
+  };
+
+  const usualCustomChips = useMemo(
+    () => sortUsualCustomItems(usualCustomItems).slice(0, 8),
+    [usualCustomItems]
+  );
+
+  const customNameMatches = useMemo(() => {
+    const q = customItemName.trim().toLowerCase();
+    if (!q) return [];
+    return sortUsualCustomItems(usualCustomItems)
+      .filter((item) => item.name.toLowerCase().includes(q))
+      .slice(0, 5);
+  }, [customItemName, usualCustomItems]);
+
+  const applyCustomUnitLabel = (unit: string) => {
+    const clean = unit.trim();
+    const matchedPreset = CUSTOM_UNIT_PRESETS.find((p) => p.toLowerCase() === clean.toLowerCase());
+    if (matchedPreset) {
+      setCustomUnitSelect(matchedPreset);
+      setCustomUnitLabel(matchedPreset);
+      syncRentalQuantityIfDay(matchedPreset, customRentalFrom, customRentalTo);
+    } else {
+      setCustomUnitSelect(CUSTOM_UNIT_TYPED_OPTION);
+      setCustomUnitLabel(clean);
+      syncRentalQuantityIfDay(clean, customRentalFrom, customRentalTo);
+    }
+  };
+
+  const handleSelectUsualCustomItem = (item: UsualCustomItem) => {
+    setCustomItemName(item.name);
+    applyCustomUnitLabel(item.unitLabel);
+    setCustomRateInput(String(item.rate));
+    setCustomCostInput(item.cost !== undefined && item.cost > item.rate ? String(item.cost) : '');
+    setCustomFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.name;
+      delete next.unitLabel;
+      delete next.rate;
+      delete next.cost;
+      return next;
+    });
+    setShowCustomNameSuggestions(false);
+  };
+
+  const handleTogglePinUsualCustomItem = (target: UsualCustomItem) => {
+    setUsualCustomItems((prev) => {
+      const next = sortUsualCustomItems(
+        prev.map((item) =>
+          item.name.toLowerCase() === target.name.toLowerCase() &&
+          item.unitLabel.toLowerCase() === target.unitLabel.toLowerCase()
+            ? { ...item, pinned: !item.pinned }
+            : item
+        )
+      );
+      saveUsualCustomItems(next);
+      return next;
+    });
+  };
+
+  const handleRemoveUsualCustomItem = (target: UsualCustomItem) => {
+    setUsualCustomItems((prev) => {
+      const next = prev.filter(
+        (item) =>
+          !(
+            item.name.toLowerCase() === target.name.toLowerCase() &&
+            item.unitLabel.toLowerCase() === target.unitLabel.toLowerCase()
+          )
+      );
+      saveUsualCustomItems(next);
+      return next;
+    });
+  };
+
+  const recordUsualCustomItem = (name: string, unitLabel: string, rate: number, cost: number) => {
+    setUsualCustomItems((prev) => {
+      const idx = prev.findIndex(
+        (item) =>
+          item.name.toLowerCase() === name.toLowerCase() &&
+          item.unitLabel.toLowerCase() === unitLabel.toLowerCase()
+      );
+      let updated: UsualCustomItem[];
+      if (idx >= 0) {
+        const existing = prev[idx];
+        updated = prev.map((item, i) =>
+          i === idx
+            ? {
+                name,
+                unitLabel,
+                rate,
+                ...(cost > rate ? { cost } : {}),
+                uses: (existing.uses || 0) + 1,
+                pinned: Boolean(existing.pinned),
+              }
+            : item
+        );
+      } else {
+        updated = [
+          ...prev,
+          {
+            name,
+            unitLabel,
+            rate,
+            ...(cost > rate ? { cost } : {}),
+            uses: 1,
+            pinned: false,
+          },
+        ];
+      }
+      const trimmed = sortUsualCustomItems(updated).slice(0, MAX_USUAL_CUSTOM_ITEMS);
+      saveUsualCustomItems(trimmed);
+      return trimmed;
+    });
+  };
+
+  const resetCustomFields = () => {
+    setCustomItemName('');
+    setCustomUnitSelect('Piece');
+    setCustomUnitLabel('Piece');
+    setCustomQtyInput('1');
+    setCustomRateInput('');
+    setCustomCostInput('');
+    setCustomNoteInput('');
+    setCustomItemRefInput('');
+    setCustomRentalFrom('');
+    setCustomRentalTo('');
+    setCustomDepositInput('');
+    setCustomFieldErrors({});
+    setShowCustomNameSuggestions(false);
+  };
+
+  const handleAddCustomItem = () => {
+    setErrorBanner('');
+    const errs: Record<string, string> = {};
+
+    const cleanName = customItemName.trim();
+    if (!cleanName) {
+      errs.name = 'Item name is required.';
+    } else if (cleanName.length > 120) {
+      errs.name = 'Item name must be 120 characters or fewer.';
+    }
+
+    const cleanUnit = customUnitLabel.trim();
+    if (!cleanUnit) {
+      errs.unitLabel = 'Unit type is required (e.g. Piece, Day, Hour).';
+    } else if (cleanUnit.length > 30) {
+      errs.unitLabel = 'Unit type must be 30 characters or fewer.';
+    }
+
+    const rawQty = customQtyInput.trim();
+    const parsedQty = Number(rawQty);
+    if (!rawQty || !Number.isFinite(parsedQty) || parsedQty < 0.01 || parsedQty > 100000) {
+      errs.qty = 'Quantity must be between 0.01 and 100,000.';
+    } else if (Math.abs(parsedQty * 1000 - Math.round(parsedQty * 1000)) > 1e-6) {
+      errs.qty = 'Quantity can have at most 3 decimal places.';
+    }
+
+    const rawRate = customRateInput.trim();
+    const parsedRate = Number(rawRate);
+    const sale = Number.isFinite(parsedRate) ? round2(parsedRate) : NaN;
+    if (!rawRate || !Number.isFinite(parsedRate) || sale <= 0 || sale > 10_000_000) {
+      errs.rate = 'Rate per unit must be a number greater than 0 (max 10,000,000).';
+    }
+
+    const rawCost = customCostInput.trim();
+    let cost = Number.isFinite(sale) && sale > 0 ? sale : 0;
+    if (rawCost) {
+      const parsedCost = Number(rawCost);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+        errs.cost = 'Original price / MRP must be a valid non-negative number.';
+      } else {
+        const roundedCost = round2(parsedCost);
+        if (Number.isFinite(sale) && sale > 0 && roundedCost < sale) {
+          errs.cost = 'Original price / MRP cannot be less than the rate per unit.';
+        } else {
+          cost = roundedCost;
+        }
+      }
+    }
+
+    const cleanNote = customNoteInput.trim();
+    if (cleanNote.length > 200) {
+      errs.configNote = 'Note must be 200 characters or fewer.';
+    }
+
+    const cleanRef = customItemRefInput.trim();
+    if (cleanRef.length > 40) {
+      errs.itemRef = 'Item ID / serial must be 40 characters or fewer.';
+    }
+
+    if (customRentalFrom && customRentalTo && customRentalTo < customRentalFrom) {
+      errs.rentalTo = 'Return by date must be the same day or later than Rental from date.';
+    }
+
+    const rawDeposit = customDepositInput.trim();
+    let depositAmount: number | undefined;
+    if (rawDeposit) {
+      const parsedDep = Number(rawDeposit);
+      if (!Number.isFinite(parsedDep) || parsedDep < 0 || parsedDep > 10_000_000) {
+        errs.depositAmount = 'Refundable deposit must be between 0 and 10,000,000.';
+      } else {
+        depositAmount = round2(parsedDep);
+      }
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setCustomFieldErrors(errs);
+      setErrorBanner('Please fix the highlighted custom item fields before adding to the bill.');
+      return;
+    }
+
+    const cleanQty = Math.round(parsedQty * 1000) / 1000;
+    const unitSalePaise = toPaise(sale);
+    const unitCostPaise = toPaise(cost);
+    const discAmt = round2(Math.max(0, cost - sale));
+    const disc = cost > sale && unitCostPaise > 0
+      ? round2(((unitCostPaise - unitSalePaise) / unitCostPaise) * 100)
+      : 0;
+
+    setItems((prev) => [
+      ...prev,
+      {
+        code: '',
+        name: cleanName,
+        qty: cleanQty,
+        cost,
+        disc,
+        discAmt,
+        sale,
+        isCustom: true,
+        unitLabel: cleanUnit,
+        pricingRule: 'fixed',
+        ...(cleanNote ? { configNote: cleanNote } : {}),
+        ...(cleanRef ? { itemRef: cleanRef } : {}),
+        ...(customRentalFrom ? { rentalFrom: customRentalFrom } : {}),
+        ...(customRentalTo ? { rentalTo: customRentalTo } : {}),
+        ...(depositAmount !== undefined ? { depositAmount } : {}),
+      },
+    ]);
+
+    recordUsualCustomItem(cleanName, cleanUnit, sale, cost);
+    resetCustomFields();
+    setEntryFeedback(`Added custom item "${cleanName}" (${cleanQty} ${cleanUnit}).`);
+  };
+
   const handleUpdateQty = (idx: number, delta: number) => {
     setItems((prev) =>
-      prev.map((row, i) => (i === idx ? { ...row, qty: Math.max(1, row.qty + delta) } : row))
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        if (row.isCustom) {
+          const next = Math.round((Number(row.qty) + delta) * 1000) / 1000;
+          return { ...row, qty: Math.max(0.01, next) };
+        }
+        return { ...row, qty: Math.max(1, row.qty + delta) };
+      })
     );
   };
 
@@ -877,13 +1321,29 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
         clientName: snap.clientName,
         clientPhone: snap.clientPhone,
         clientEmail: snap.clientEmail,
-        items: snap.items.map((it) => ({
-          code: it.code,
-          qty: it.qty,
-          customSalePrice: it.customSalePrice,
-          ...(it.imageCount !== undefined ? { imageCount: it.imageCount } : {}),
-          ...(it.clipLengths !== undefined ? { clipLengths: it.clipLengths } : {}),
-        })),
+        items: snap.items.map((it) =>
+          it.isCustom
+            ? {
+                isCustom: true,
+                name: it.name,
+                unitLabel: it.unitLabel || 'Piece',
+                qty: it.qty,
+                sale: it.sale,
+                ...(it.cost !== undefined && it.cost > it.sale ? { cost: it.cost } : {}),
+                ...(it.configNote ? { configNote: it.configNote } : {}),
+                ...(it.itemRef ? { itemRef: it.itemRef } : {}),
+                ...(it.rentalFrom ? { rentalFrom: it.rentalFrom } : {}),
+                ...(it.rentalTo ? { rentalTo: it.rentalTo } : {}),
+                ...(it.depositAmount !== undefined && it.depositAmount > 0 ? { depositAmount: it.depositAmount } : {}),
+              }
+            : {
+                code: it.code,
+                qty: it.qty,
+                customSalePrice: it.customSalePrice,
+                ...(it.imageCount !== undefined ? { imageCount: it.imageCount } : {}),
+                ...(it.clipLengths !== undefined ? { clipLengths: it.clipLengths } : {}),
+              }
+        ),
         extraDiscount: snap.calc.extra,
         gstRate: snap.gstRate,
         pointsToRedeem: snap.calc.redeem,
@@ -964,6 +1424,8 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
     setCustomPriceInput('');
     setImageCountInput('4');
     setClipLengthInputs(['60']);
+    resetCustomFields();
+    setEntryMode('catalogue');
     setPaymentMethod('UPI');
     setPaymentStatus('Paid');
     setAmountPaidInput('0');
@@ -1086,20 +1548,67 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
         doc.addPage();
         y = 48;
       }
+      const lineSaleRupees = fromPaise(getLineSalePaise(row));
+      const nameLines: string[] = doc.splitTextToSize(row.name || '', 195);
       doc.setTextColor(15, 23, 42);
-      doc.text(row.code, left + 4, y);
-      const desc = row.name.length > 44 ? `${row.name.slice(0, 41)}...` : row.name;
-      doc.text(desc, left + 65, y);
+      if (row.code) {
+        doc.text(row.code, left + 4, y);
+      }
+      doc.text(nameLines[0] || '', left + 65, y);
       doc.text(String(row.qty), 330, y, { align: 'right' });
       doc.text(row.cost.toFixed(2), 385, y, { align: 'right' });
       doc.text(row.disc === null ? 'N/A' : `${row.disc}%`, 430, y, { align: 'right' });
       doc.text(row.sale.toFixed(2), 485, y, { align: 'right' });
-      doc.text((row.sale * row.qty).toFixed(2), right - 4, y, { align: 'right' });
+      doc.text(lineSaleRupees.toFixed(2), right - 4, y, { align: 'right' });
+
+      for (let li = 1; li < nameLines.length; li++) {
+        y += 11;
+        if (y > 720) {
+          doc.addPage();
+          y = 48;
+        }
+        doc.text(nameLines[li], left + 65, y);
+      }
+
       if (row.configNote) {
         y += 10;
+        if (y > 720) {
+          doc.addPage();
+          y = 48;
+        }
         doc.setFontSize(7);
         doc.setTextColor(71, 85, 105);
-        doc.text(row.configNote.slice(0, 62), left + 65, y);
+        const noteLines: string[] = doc.splitTextToSize(row.configNote, 195);
+        for (const nl of noteLines) {
+          doc.text(nl, left + 65, y);
+          y += 9;
+        }
+        y -= 9;
+        doc.setFontSize(8);
+        doc.setTextColor(15, 23, 42);
+      }
+
+      if (row.isCustom || !row.code) {
+        y += 10;
+        if (y > 720) {
+          doc.addPage();
+          y = 48;
+        }
+        doc.setFontSize(7.5);
+        doc.setTextColor(51, 65, 85);
+        doc.text(getCustomRateLineText(row), left + 65, y);
+
+        const subLines = getCustomDetailSubLines(row);
+        doc.setFontSize(7);
+        doc.setTextColor(71, 85, 105);
+        for (const sl of subLines) {
+          y += 9;
+          if (y > 720) {
+            doc.addPage();
+            y = 48;
+          }
+          doc.text(sl, left + 65, y);
+        }
         doc.setFontSize(8);
         doc.setTextColor(15, 23, 42);
       }
@@ -1209,13 +1718,19 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
       return;
     }
     const itemsArr: BillLineItem[] = (row.items || []).map((x: any) => ({
-      code: x.code,
+      code: x.code || '',
       name: x.name,
       qty: Number(x.qty || 1),
       cost: Number(x.cost || 0),
       disc: x.disc ?? null,
       discAmt: Number(x.discAmt || 0),
       sale: Number(x.sale || 0),
+      isCustom: Boolean(x.isCustom),
+      unitLabel: x.unitLabel,
+      itemRef: x.itemRef,
+      rentalFrom: x.rentalFrom,
+      rentalTo: x.rentalTo,
+      depositAmount: x.depositAmount !== undefined ? Number(x.depositAmount) : undefined,
       customSalePrice: x.customSalePrice,
       pricingRule: x.pricingRule,
       imageCount: x.imageCount,
@@ -1794,11 +2309,49 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
 
           {/* Section 2: Add Product or Service */}
           <section className="rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">2. Add Product or Service</h3>
-              <span className="text-[11px] font-mono text-slate-500">{billableProducts.length} catalogue items loaded</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-3">
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">2. Add Product or Service</h3>
+                <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEntryMode('catalogue');
+                      setErrorBanner('');
+                    }}
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      entryMode === 'catalogue'
+                        ? 'bg-teal-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Catalogue item
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEntryMode('custom');
+                      setErrorBanner('');
+                    }}
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      entryMode === 'custom'
+                        ? 'bg-teal-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Custom item
+                  </button>
+                </div>
+              </div>
+              <span className="text-[11px] font-mono text-slate-500">
+                {entryMode === 'catalogue'
+                  ? `${billableProducts.length} catalogue items loaded`
+                  : 'One-off / rental item (not added to catalogue)'}
+              </span>
             </div>
 
+            {entryMode === 'catalogue' ? (
+              <>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
               <div className="md:col-span-2 relative">
                 <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -2050,6 +2603,365 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
                 Clear Fields
               </button>
             </div>
+              </>
+            ) : (
+              <div className="space-y-4 text-xs">
+                {/* My usual items (localStorage chips — max 8 shown, pinned first then most used) */}
+                {usualCustomChips.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      My usual items <span className="font-normal text-slate-400">(click to fill name, unit, rate &amp; MRP)</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {usualCustomChips.map((u) => (
+                        <div
+                          key={`${u.name}::${u.unitLabel}`}
+                          className={`inline-flex items-center rounded-md border text-[11px] overflow-hidden ${
+                            u.pinned
+                              ? 'border-amber-500/50 bg-amber-500/10 text-slate-800 dark:text-slate-100'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleSelectUsualCustomItem(u)}
+                            className="px-2.5 py-1 hover:bg-teal-500/10 text-left cursor-pointer"
+                            title={`Fill ${u.name} (${u.unitLabel}) · Rs ${u.rate}`}
+                          >
+                            <span className="font-semibold">{u.name}</span>
+                            <span className="ml-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {u.unitLabel} · ₹{u.rate}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePinUsualCustomItem(u)}
+                            className={`px-1.5 py-1 border-l border-slate-200 dark:border-slate-700 cursor-pointer ${
+                              u.pinned
+                                ? 'text-amber-500 hover:text-amber-600'
+                                : 'text-slate-400 hover:text-amber-500'
+                            }`}
+                            title={u.pinned ? 'Unpin usual item' : 'Pin usual item'}
+                            aria-label={u.pinned ? `Unpin ${u.name}` : `Pin ${u.name}`}
+                          >
+                            <Star className={`w-3 h-3 ${u.pinned ? 'fill-current' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveUsualCustomItem(u)}
+                            className="px-1.5 py-1 border-l border-slate-200 dark:border-slate-700 text-slate-400 hover:text-red-500 cursor-pointer"
+                            title="Remove from My usual items"
+                            aria-label={`Remove ${u.name}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="sm:col-span-2 relative">
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Item name *
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={customItemName}
+                      onFocus={() => setShowCustomNameSuggestions(true)}
+                      onBlur={() => {
+                        window.setTimeout(() => setShowCustomNameSuggestions(false), 120);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setShowCustomNameSuggestions(false);
+                        }
+                      }}
+                      onChange={(e) => {
+                        setCustomItemName(e.target.value);
+                        setShowCustomNameSuggestions(true);
+                        if (customFieldErrors.name) {
+                          setCustomFieldErrors((prev) => ({ ...prev, name: '' }));
+                        }
+                      }}
+                      placeholder="e.g. SanDisk 64 GB SD card (rental)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                    {showCustomNameSuggestions && customNameMatches.length > 0 && (
+                      <div className="absolute z-20 left-0 right-0 mt-1 rounded-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 shadow-xl divide-y divide-slate-100 dark:divide-slate-800">
+                        {customNameMatches.map((m) => (
+                          <button
+                            key={`${m.name}::${m.unitLabel}`}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleSelectUsualCustomItem(m);
+                            }}
+                            className="w-full text-left px-3 py-2 hover:bg-teal-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                          >
+                            <span className="font-semibold text-slate-900 dark:text-white truncate">
+                              {m.pinned && <span className="text-amber-500 mr-1">★</span>}
+                              {m.name}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                              {m.unitLabel} · ₹{m.rate}
+                              {m.cost && m.cost > m.rate ? ` (MRP ₹${m.cost})` : ''}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {customFieldErrors.name && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.name}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Unit type *
+                    </label>
+                    <select
+                      value={customUnitSelect}
+                      onChange={(e) => {
+                        const selected = e.target.value;
+                        setCustomUnitSelect(selected);
+                        if (selected === CUSTOM_UNIT_TYPED_OPTION) {
+                          setCustomUnitLabel('');
+                        } else {
+                          setCustomUnitLabel(selected);
+                          syncRentalQuantityIfDay(selected, customRentalFrom, customRentalTo);
+                        }
+                        if (customFieldErrors.unitLabel) {
+                          setCustomFieldErrors((prev) => ({ ...prev, unitLabel: '' }));
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    >
+                      {CUSTOM_UNIT_PRESETS.map((unit) => (
+                        <option key={unit} value={unit}>
+                          {unit}
+                        </option>
+                      ))}
+                      <option value={CUSTOM_UNIT_TYPED_OPTION}>{CUSTOM_UNIT_TYPED_OPTION}</option>
+                    </select>
+                    {customUnitSelect === CUSTOM_UNIT_TYPED_OPTION && (
+                      <input
+                        type="text"
+                        maxLength={30}
+                        value={customUnitLabel}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCustomUnitLabel(val);
+                          if (customFieldErrors.unitLabel) {
+                            setCustomFieldErrors((prev) => ({ ...prev, unitLabel: '' }));
+                          }
+                          syncRentalQuantityIfDay(val, customRentalFrom, customRentalTo);
+                        }}
+                        placeholder="Type unit label..."
+                        className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      />
+                    )}
+                    {customFieldErrors.unitLabel && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.unitLabel}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Quantity *
+                    </label>
+                    <input
+                      type="number"
+                      min={0.01}
+                      max={100000}
+                      step={0.01}
+                      value={customQtyInput}
+                      onChange={(e) => {
+                        setCustomQtyInput(e.target.value);
+                        if (customFieldErrors.qty) {
+                          setCustomFieldErrors((prev) => ({ ...prev, qty: '' }));
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono tabular-nums"
+                    />
+                    {customFieldErrors.qty && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.qty}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Rate per unit (₹) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0.01}
+                      max={10000000}
+                      step="0.01"
+                      value={customRateInput}
+                      onChange={(e) => {
+                        setCustomRateInput(e.target.value);
+                        if (customFieldErrors.rate) {
+                          setCustomFieldErrors((prev) => ({ ...prev, rate: '' }));
+                        }
+                      }}
+                      placeholder="e.g. 50"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono tabular-nums"
+                    />
+                    {customFieldErrors.rate && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.rate}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      MRP / before discount (optional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000000}
+                      step="0.01"
+                      value={customCostInput}
+                      onChange={(e) => {
+                        setCustomCostInput(e.target.value);
+                        if (customFieldErrors.cost) {
+                          setCustomFieldErrors((prev) => ({ ...prev, cost: '' }));
+                        }
+                      }}
+                      placeholder="Optional original price"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono tabular-nums"
+                    />
+                    {customFieldErrors.cost && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.cost}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Item ID / serial (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={customItemRefInput}
+                      onChange={(e) => {
+                        setCustomItemRefInput(e.target.value);
+                        if (customFieldErrors.itemRef) {
+                          setCustomFieldErrors((prev) => ({ ...prev, itemRef: '' }));
+                        }
+                      }}
+                      placeholder="e.g. SD-014"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                    />
+                    {customFieldErrors.itemRef && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.itemRef}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Note (optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={customNoteInput}
+                      onChange={(e) => {
+                        setCustomNoteInput(e.target.value);
+                        if (customFieldErrors.configNote) {
+                          setCustomFieldErrors((prev) => ({ ...prev, configNote: '' }));
+                        }
+                      }}
+                      placeholder="Optional item note"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                    {customFieldErrors.configNote && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.configNote}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Rental from (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={customRentalFrom}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomRentalFrom(val);
+                        syncRentalQuantityIfDay(customUnitLabel, val, customRentalTo);
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Return by (optional)
+                    </label>
+                    <input
+                      type="date"
+                      value={customRentalTo}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomRentalTo(val);
+                        syncRentalQuantityIfDay(customUnitLabel, customRentalFrom, val);
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                    />
+                    {customFieldErrors.rentalTo && (
+                      <p className="mt-1 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.rentalTo}</p>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Refundable deposit in ₹ (optional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000000}
+                      step="0.01"
+                      value={customDepositInput}
+                      onChange={(e) => {
+                        setCustomDepositInput(e.target.value);
+                        if (customFieldErrors.depositAmount) {
+                          setCustomFieldErrors((prev) => ({ ...prev, depositAmount: '' }));
+                        }
+                      }}
+                      placeholder="e.g. 500"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono tabular-nums"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">Shown on the bill only. Not added to the total.</p>
+                    {customFieldErrors.depositAmount && (
+                      <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400 font-semibold">{customFieldErrors.depositAmount}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAddCustomItem}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add to Bill
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetCustomFields}
+                    className="px-4 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                  >
+                    Clear Fields
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Section 3: Bill Items & Totals */}
@@ -2082,12 +2994,24 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
                     </tr>
                   ) : (
                     items.map((item, idx) => (
-                      <tr key={`${item.code}-${idx}`} className="hover:bg-slate-50 dark:hover:bg-slate-900/40">
-                        <td className="py-2.5 px-3 font-bold text-teal-700 dark:text-teal-400">{item.code}</td>
+                      <tr key={`${item.code || 'custom'}-${idx}`} className="hover:bg-slate-50 dark:hover:bg-slate-900/40">
+                        <td className="py-2.5 px-3 font-bold text-teal-700 dark:text-teal-400">{item.code || ''}</td>
                         <td className="py-2.5 px-3 font-sans font-medium text-slate-800 dark:text-slate-200">
                           <div>{item.name}</div>
                           {item.configNote && (
                             <div className="text-[11px] font-mono text-teal-600 dark:text-teal-400">{item.configNote}</div>
+                          )}
+                          {(item.isCustom || !item.code) && (
+                            <div className="mt-0.5 space-y-0.5">
+                              <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                                {getCustomRateLineText(item)}
+                              </div>
+                              {getCustomDetailSubLines(item).map((subLine, sIdx) => (
+                                <div key={sIdx} className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                  {subLine}
+                                </div>
+                              ))}
+                            </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right">
@@ -2099,7 +3023,7 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
                             >
                               -
                             </button>
-                            <span className="w-6 text-center font-bold">{item.qty}</span>
+                            <span className="min-w-6 px-1 text-center font-bold">{item.qty}</span>
                             <button
                               type="button"
                               onClick={() => handleUpdateQty(idx, 1)}
@@ -2113,7 +3037,7 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
                         <td className="py-2.5 px-3 text-right">{item.disc === null ? 'N/A' : `${item.disc}%`}</td>
                         <td className="py-2.5 px-3 text-right">{fmtInr(item.discAmt)}</td>
                         <td className="py-2.5 px-3 text-right">{fmtInr(item.sale)}</td>
-                        <td className="py-2.5 px-3 text-right font-bold">{fmtInr(item.sale * item.qty)}</td>
+                        <td className="py-2.5 px-3 text-right font-bold">{fmtInr(fromPaise(getLineSalePaise(item)))}</td>
                         <td className="py-2.5 px-3 text-right">
                           <button
                             type="button"
@@ -2512,12 +3436,24 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
                   {previewInvoice.items.map((x, i) => (
-                    <tr key={`${x.code}-${i}`}>
-                      <td className="py-2 px-2.5 font-bold">{x.code}</td>
+                    <tr key={`${x.code || 'custom'}-${i}`}>
+                      <td className="py-2 px-2.5 font-bold">{x.code || ''}</td>
                       <td className="py-2 px-2.5 font-sans">
                         <div>{x.name}</div>
                         {x.configNote && (
                           <div className="text-[10px] font-mono text-slate-500">{x.configNote}</div>
+                        )}
+                        {(x.isCustom || !x.code) && (
+                          <div className="mt-0.5 space-y-0.5">
+                            <div className="text-[10px] font-mono text-slate-700">
+                              {getCustomRateLineText(x)}
+                            </div>
+                            {getCustomDetailSubLines(x).map((subLine, sIdx) => (
+                              <div key={sIdx} className="text-[10px] font-mono text-slate-500">
+                                {subLine}
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </td>
                       <td className="py-2 px-2.5 text-right">{x.qty}</td>
@@ -2525,7 +3461,7 @@ export function InvoiceStudioModule({ canManage, employeeName }: Props) {
                       <td className="py-2 px-2.5 text-right">{x.disc === null ? 'N/A' : `${x.disc}%`}</td>
                       <td className="py-2 px-2.5 text-right">{fmtInr(x.discAmt)}</td>
                       <td className="py-2 px-2.5 text-right">{fmtInr(x.sale)}</td>
-                      <td className="py-2 px-2.5 text-right font-bold">{fmtInr(x.sale * x.qty)}</td>
+                      <td className="py-2 px-2.5 text-right font-bold">{fmtInr(fromPaise(getLineSalePaise(x)))}</td>
                     </tr>
                   ))}
                 </tbody>
