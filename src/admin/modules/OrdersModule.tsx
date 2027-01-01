@@ -9,6 +9,10 @@ import {
   Truck,
   CheckCircle2,
   ClipboardList,
+  AlertTriangle,
+  Download,
+  IndianRupee,
+  ShieldCheck,
 } from 'lucide-react';
 import { adminApi } from '../../lib/adminApi';
 import {
@@ -21,6 +25,7 @@ import {
 interface Props {
   canProcess: boolean;
   canRefund: boolean;
+  canManagePayments: boolean;
 }
 
 const ORDER_STATUSES = [
@@ -30,14 +35,39 @@ const ORDER_STATUSES = [
 
 const PAGE_SIZE = 20;
 
-export function OrdersModule({ canProcess, canRefund }: Props) {
+function PaymentBadge({ status }: { status: string }) {
+  const s = String(status || 'pending').toLowerCase();
+  if (s === 'paid') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+        Paid
+      </span>
+    );
+  }
+  if (s === 'refunded' || s === 'partially_refunded') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-red-500/15 text-red-600 dark:text-red-400">
+        {s.replace(/_/g, ' ')}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300">
+      Payment Pending
+    </span>
+  );
+}
+
+export function OrdersModule({ canProcess, canRefund, canManagePayments }: Props) {
   const [orders, setOrders] = useState<any[]>([]);
+  const [legalReviewDone, setLegalReviewDone] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [drawerError, setDrawerError] = useState('');
+  const [paymentMessage, setPaymentMessage] = useState('');
   const [refundError, setRefundError] = useState('');
   const [pendingDestructiveStatus, setPendingDestructiveStatus] = useState<string | null>(null);
   const [detail, setDetail] = useState<any | null>(null);
@@ -45,12 +75,33 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
   const [refundForm, setRefundForm] = useState({ refundType: 'full' as 'full' | 'partial', amount: '0', reason: 'Client requested refund' });
   const [statusNote, setStatusNote] = useState('');
 
+  // Manual Payment state
+  const [payForm, setPayForm] = useState({
+    method: 'UPI' as 'UPI' | 'Bank transfer' | 'Cash' | 'Other',
+    amount: '',
+    reference: '',
+    note: '',
+  });
+  const [paySubmitting, setPaySubmitting] = useState(false);
+
+  // Legacy Auto-Paid inspection state
+  const [legacyOpen, setLegacyOpen] = useState(false);
+  const [legacyOrders, setLegacyOrders] = useState<any[]>([]);
+  const [legacyLoading, setLegacyLoading] = useState(false);
+  const [legacyError, setLegacyError] = useState('');
+  const [reversalTargetId, setReversalTargetId] = useState<string | null>(null);
+  const [reversalReason, setReversalReason] = useState('');
+  const [reversalSubmitting, setReversalSubmitting] = useState(false);
+
   const load = async () => {
     setLoading(true);
     setError('');
     try {
       const res = await adminApi.getOrders(statusFilter, search);
       setOrders(res.orders || []);
+      if (typeof res.legalReviewDone === 'boolean') {
+        setLegalReviewDone(res.legalReviewDone);
+      }
       setPage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load orders.');
@@ -59,17 +110,41 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
     }
   };
 
+  const loadLegacyOrders = async () => {
+    setLegacyLoading(true);
+    setLegacyError('');
+    try {
+      const res = await adminApi.getLegacyAutoPaidOrders();
+      setLegacyOrders(res.orders || []);
+    } catch (err) {
+      setLegacyError(err instanceof Error ? err.message : 'Unable to load legacy auto-paid orders.');
+    } finally {
+      setLegacyLoading(false);
+    }
+  };
+
   useEffect(() => {
     load();
   }, [statusFilter]);
 
+  useEffect(() => {
+    loadLegacyOrders();
+  }, []);
+
   const openOrder = async (id: string) => {
     setDrawerError('');
+    setPaymentMessage('');
     setPendingDestructiveStatus(null);
     try {
       const d = await adminApi.getOrderDetail(id);
       setDetail(d);
       setStatusNote('');
+      setPayForm({
+        method: 'UPI',
+        amount: d.balanceDue > 0 ? String(d.balanceDue) : '',
+        reference: '',
+        note: '',
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to open order details.');
     }
@@ -89,6 +164,86 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
       load();
     } catch (err) {
       setDrawerError(err instanceof Error ? err.message : 'Failed to update order status.');
+    }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setDrawerError('');
+    setPaymentMessage('');
+    const amt = Number(payForm.amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setDrawerError('Enter a valid positive payment amount.');
+      return;
+    }
+    if ((payForm.method === 'UPI' || payForm.method === 'Bank transfer') && !payForm.reference.trim()) {
+      setDrawerError(`A payment reference number is required for ${payForm.method}.`);
+      return;
+    }
+    setPaySubmitting(true);
+    try {
+      const res = await adminApi.recordOrderPayment(detail.order.id, {
+        amount: amt,
+        method: payForm.method,
+        reference: payForm.reference.trim() || undefined,
+        note: payForm.note.trim() || undefined,
+      });
+      const activatedCount = Array.isArray(res.activatedSubscriptions) ? res.activatedSubscriptions.length : 0;
+      setPaymentMessage(
+        res.orderPaymentStatus === 'paid'
+          ? `Payment recorded. Order marked PAID.${res.pointsCredited > 0 ? ` ${res.pointsCredited} Novo Points credited.` : ''}${activatedCount > 0 ? ` ${activatedCount} subscription${activatedCount > 1 ? 's' : ''} activated.` : ''}`
+          : `Partial payment recorded. Remaining due: ₹${Number(res.balanceDue || 0).toLocaleString('en-IN')}.`
+      );
+      await openOrder(detail.order.id);
+      load();
+      loadLegacyOrders();
+    } catch (err) {
+      setDrawerError(err instanceof Error ? err.message : 'Failed to record payment.');
+    } finally {
+      setPaySubmitting(false);
+    }
+  };
+
+  const handleExportLegacyCsv = () => {
+    const headers = ['order_number', 'created_at', 'customer_name', 'customer_email', 'final_total', 'payment_method', 'latest_txn_ref'];
+    const rows = legacyOrders.map((o) =>
+      headers
+        .map((h) => {
+          const val = String(o[h] ?? '');
+          return `"${val.replace(/"/g, '""')}"`;
+        })
+        .join(',')
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `legacy-auto-paid-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleMarkNotReceived = async (orderId: string) => {
+    if (!reversalReason.trim()) {
+      setLegacyError('Please enter a reason before marking payment as not received.');
+      return;
+    }
+    setReversalSubmitting(true);
+    setLegacyError('');
+    try {
+      await adminApi.markOrderNotReceived(orderId, reversalReason.trim());
+      setReversalTargetId(null);
+      setReversalReason('');
+      await Promise.all([loadLegacyOrders(), load()]);
+      if (detail && detail.order.id === orderId) {
+        await openOrder(orderId);
+      }
+    } catch (err) {
+      setLegacyError(err instanceof Error ? err.message : 'Failed to reverse order payment status.');
+    } finally {
+      setReversalSubmitting(false);
     }
   };
 
@@ -120,19 +275,164 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
 
   return (
     <div className="space-y-5">
+      {!legalReviewDone && (
+        <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-4 py-3 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300 font-bold">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+          <span>Privacy notice has not been reviewed by a lawyer yet. Update the review flag in Settings &gt; Legal once reviewed.</span>
+        </div>
+      )}
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-extrabold text-slate-900 dark:text-white">Orders & Fulfillment Pipeline</h2>
-          <p className="text-xs text-slate-500">Manage order workflows, shipments, cancellations, returns, refunds, invoices & pick lists.</p>
+          <p className="text-xs text-slate-500">Manage order workflows, manual payment confirmation, shipments, refunds, invoices & pick lists.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => downloadPickListPdf(orders.filter((o) => ['pending', 'processing'].includes(o.status)))}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F172A] dark:bg-teal-600 text-white text-xs font-bold shadow-md cursor-pointer"
-        >
-          <ClipboardList className="w-4 h-4" /> Download Fulfillment Pick List PDF
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLegacyOpen((v) => !v)}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold cursor-pointer"
+          >
+            <AlertTriangle className="w-4 h-4" />
+            Orders marked paid by the old system ({legacyOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadPickListPdf(orders.filter((o) => ['pending', 'processing'].includes(o.status)))}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F172A] dark:bg-teal-600 text-white text-xs font-bold shadow-md cursor-pointer"
+          >
+            <ClipboardList className="w-4 h-4" /> Download Fulfillment Pick List PDF
+          </button>
+        </div>
       </div>
+
+      {/* Legacy Auto-Paid Inspection Panel */}
+      {legacyOpen && (
+        <div className="rounded-2xl bg-amber-500/5 border border-amber-500/30 p-4 space-y-3 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Orders marked paid by the old system
+              </h3>
+              <p className="text-slate-500">
+                Historical orders auto-flagged with legacy gateway references before manual verification was enforced. Reverse safely if funds were never received.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={loadLegacyOrders}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 font-bold cursor-pointer"
+              >
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={handleExportLegacyCsv}
+                disabled={legacyOrders.length === 0}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-white font-bold disabled:opacity-40 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </button>
+            </div>
+          </div>
+
+          {legacyError && (
+            <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-500 font-semibold">
+              {legacyError}
+            </div>
+          )}
+
+          {legacyLoading ? (
+            <div className="py-4 text-slate-500">Checking historical orders...</div>
+          ) : legacyOrders.length === 0 ? (
+            <div className="py-4 text-emerald-600 dark:text-emerald-400 font-semibold">
+              No legacy auto-paid orders found.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 dark:bg-slate-900/70 text-slate-500 uppercase border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2.5 px-3">Order #</th>
+                    <th className="py-2.5 px-3">Customer</th>
+                    <th className="py-2.5 px-3">Amount</th>
+                    <th className="py-2.5 px-3">Legacy Ref</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {legacyOrders.map((lo) => (
+                    <React.Fragment key={lo.id}>
+                      <tr>
+                        <td className="py-2.5 px-3 font-mono font-bold">{lo.order_number}</td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold">{lo.customer_name}</div>
+                          <div className="text-[10px] text-slate-500">{lo.customer_email}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold">₹{Number(lo.final_total).toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500">
+                          {lo.latest_txn_ref || lo.payment_gateway_ref || 'N/A'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {canManagePayments && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReversalTargetId(reversalTargetId === lo.id ? null : lo.id);
+                                setReversalReason('');
+                                setLegacyError('');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[11px] cursor-pointer"
+                            >
+                              Mark as not received
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                      {reversalTargetId === lo.id && (
+                        <tr className="bg-amber-500/5">
+                          <td colSpan={5} className="p-3">
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <input
+                                type="text"
+                                value={reversalReason}
+                                onChange={(e) => setReversalReason(e.target.value)}
+                                placeholder="Reason (required, e.g. Bank statement shows no credit)..."
+                                className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                              />
+                              <div className="flex gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReversalTargetId(null);
+                                    setReversalReason('');
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={reversalSubmitting}
+                                  onClick={() => handleMarkNotReceived(lo.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold disabled:opacity-50 cursor-pointer"
+                                >
+                                  {reversalSubmitting ? 'Reversing...' : 'Confirm Not Received'}
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
@@ -143,7 +443,7 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && load()}
-            placeholder="Search by Order #, Customer name, or email..."
+            placeholder="Search by Order / Invoice #, INT-PA code, Customer name, or email..."
             className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 text-xs outline-none"
           />
         </div>
@@ -195,14 +495,31 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
                     <td className="py-3 px-4">
                       <div className="font-mono font-bold text-slate-900 dark:text-white">{o.order_number}</div>
                       <div className="text-[10px] font-mono text-slate-500">{String(o.created_at).slice(0, 16)}</div>
+                      {(o.subscription_code || o.token_number) && (
+                        <div className="mt-0.5 flex flex-wrap gap-1">
+                          {o.subscription_code && (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-mono text-[10px] font-bold">
+                              {o.subscription_code}
+                            </span>
+                          )}
+                          {o.token_number && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-[10px] font-bold">
+                              Token #{o.token_number}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold">{o.customer_name}</div>
                       <div className="text-[11px] text-slate-500">{o.customer_email}</div>
+                      <div className="text-[10px] font-mono text-teal-700 dark:text-teal-300 mt-0.5">
+                        {o.intl_customer_code || 'Guest'}
+                      </div>
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4 space-y-1">
                       <div className="font-bold">{o.payment_method}</div>
-                      <div className="text-[10px] uppercase text-teal-600 font-bold">{o.payment_status}</div>
+                      <PaymentBadge status={o.payment_status} />
                     </td>
                     <td className="py-3 px-4 font-mono font-bold">₹{Number(o.final_total).toLocaleString('en-IN')}</td>
                     <td className="py-3 px-4">
@@ -257,8 +574,17 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
           <div className="w-full max-w-2xl bg-white dark:bg-[#0F172A] h-full overflow-y-auto p-6 space-y-5 border-l border-slate-200 dark:border-slate-800 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
               <div>
-                <h3 className="text-lg font-extrabold font-mono">{detail.order.order_number}</h3>
-                <p className="text-xs text-slate-500">Customer: {detail.order.customer_name} ({detail.order.customer_email})</p>
+                <div className="flex items-center gap-2.5">
+                  <h3 className="text-lg font-extrabold font-mono">{detail.order.order_number}</h3>
+                  <PaymentBadge status={detail.order.payment_status} />
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Customer: {detail.order.customer_name} ({detail.order.customer_email})
+                  {detail.order.customer_phone ? ` · ${detail.order.customer_phone}` : ''}
+                </p>
+                <p className="text-[11px] font-mono text-teal-700 dark:text-teal-300 mt-0.5">
+                  Customer Code: <strong>{detail.order.customer_ref_code || detail.order.intl_customer_code || '000000000 (Guest)'}</strong>
+                </p>
               </div>
               <button type="button" onClick={() => setDetail(null)} className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                 <X className="w-5 h-5" />
@@ -306,6 +632,208 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
             {drawerError && (
               <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 font-semibold">
                 {drawerError}
+              </div>
+            )}
+
+            {paymentMessage && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                {paymentMessage}
+              </div>
+            )}
+
+            {/* Payment Ledger & Manual Payment Recording */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-3 bg-slate-50/70 dark:bg-slate-900/50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <IndianRupee className="w-4 h-4 text-teal-600" /> Payment Ledger
+                </span>
+                <div className="flex flex-wrap gap-3 font-mono text-[11px]">
+                  <span>Total: <strong>₹{Number(detail.order.final_total || 0).toLocaleString('en-IN')}</strong></span>
+                  <span className="text-emerald-600 dark:text-emerald-400">Paid: <strong>₹{Number(detail.paidTotal || 0).toLocaleString('en-IN')}</strong></span>
+                  <span className="text-amber-600 dark:text-amber-400">Due: <strong>₹{Number(detail.balanceDue || 0).toLocaleString('en-IN')}</strong></span>
+                  {Number(detail.pointsCredited || 0) > 0 && (
+                    <span className="text-teal-600 dark:text-teal-400">+{detail.pointsCredited} pts credited</span>
+                  )}
+                </div>
+              </div>
+
+              {(detail.payments || []).length > 0 && (
+                <div className="space-y-1.5">
+                  {detail.payments.map((p: any) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold">
+                          <span className="font-mono font-bold">{p.transaction_ref}</span> · {p.gateway}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">{p.gateway_payload_summary}</div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono font-bold">₹{Number(p.amount || 0).toLocaleString('en-IN')}</div>
+                        <div
+                          className={`text-[10px] font-bold uppercase ${
+                            p.status === 'success'
+                              ? 'text-emerald-600'
+                              : p.status === 'failed'
+                              ? 'text-red-500'
+                              : 'text-amber-600'
+                          }`}
+                        >
+                          {p.status}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {canManagePayments &&
+                Number(detail.balanceDue || 0) > 0 &&
+                !['cancelled', 'refunded'].includes(String(detail.order.status)) && (
+                  <form onSubmit={handleRecordPayment} className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="font-bold text-slate-800 dark:text-slate-200">Record payment received</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Method</label>
+                        <select
+                          value={payForm.method}
+                          onChange={(e) => setPayForm({ ...payForm, method: e.target.value as any })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                        >
+                          <option value="UPI">UPI</option>
+                          <option value="Bank transfer">Bank transfer</option>
+                          <option value="Cash">Cash</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Amount (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={detail.balanceDue}
+                          required
+                          value={payForm.amount}
+                          onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                          Reference {(payForm.method === 'UPI' || payForm.method === 'Bank transfer') ? '(Required)' : '(Optional)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={payForm.reference}
+                          onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })}
+                          required={payForm.method === 'UPI' || payForm.method === 'Bank transfer'}
+                          placeholder="UTR / Txn ID..."
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Note (Optional)</label>
+                        <input
+                          type="text"
+                          value={payForm.note}
+                          onChange={(e) => setPayForm({ ...payForm, note: e.target.value })}
+                          placeholder="Verification note..."
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={paySubmitting}
+                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold cursor-pointer"
+                      >
+                        {paySubmitting ? 'Saving...' : 'Confirm Payment Received'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+            </div>
+
+            {/* Delivery & Consent Metadata */}
+            {(detail.order.delivery_method_name || detail.consent || Number(detail.order.shipping_charge || 0) > 0) && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-2">
+                <div className="font-bold uppercase text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-teal-600" /> Delivery & Privacy Consent
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-slate-500">Delivery:</span>{' '}
+                    <strong>
+                      {detail.order.delivery_method_name || 'Standard'}
+                      {detail.order.delivery_option_label ? ` (${detail.order.delivery_option_label})` : ''}
+                    </strong>{' '}
+                    · <span className="font-mono">₹{Number(detail.order.shipping_charge || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Notice Consent:</span>{' '}
+                    {detail.consent ? (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                        Accepted (v{detail.consent.notice_version}) · {String(detail.consent.consented_at).slice(0, 16)}
+                        {detail.consent.marketing_opt_in ? ' · Promos OK' : ''}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Legacy / not captured</span>
+                    )}
+                  </div>
+                </div>
+                {detail.order.shippingAddress?.line1 && (
+                  <div className="text-slate-600 dark:text-slate-300">
+                    Address: {detail.order.shippingAddress.line1}
+                    {detail.order.shippingAddress.line2 ? `, ${detail.order.shippingAddress.line2}` : ''},{' '}
+                    {detail.order.shippingAddress.city}, {detail.order.shippingAddress.state}{' '}
+                    {detail.order.shippingAddress.postalCode}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Linked Subscriptions */}
+            {Array.isArray(detail.subscriptions) && detail.subscriptions.length > 0 && (
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-4 text-xs space-y-2">
+                <div className="font-bold uppercase text-indigo-700 dark:text-indigo-300">
+                  Linked Subscriptions ({detail.subscriptions.length})
+                </div>
+                <div className="space-y-2">
+                  {detail.subscriptions.map((sub: any) => {
+                    const disp = String(sub.displayStatus || sub.status || 'pending').toLowerCase();
+                    const badgeCls =
+                      disp === 'active'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : disp === 'expired'
+                        ? 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+                    return (
+                      <div key={sub.id} className="p-3 rounded-lg bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="font-bold text-slate-900 dark:text-white">{sub.plan_name}</div>
+                          <div className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                            Code: <strong>{sub.subscription_code}</strong> · Token: <strong>#{sub.token_number}</strong>
+                          </div>
+                          {(sub.starts_at || sub.ends_at) && (
+                            <div className="text-[11px] text-slate-500">
+                              {sub.starts_at ? `Start: ${String(sub.starts_at).slice(0, 10)}` : ''}
+                              {sub.ends_at ? ` · End: ${String(sub.ends_at).slice(0, 10)}` : ''}
+                            </div>
+                          )}
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${badgeCls}`}>
+                          {disp}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -372,7 +900,14 @@ export function OrdersModule({ canProcess, canRefund }: Props) {
                 </div>
               ))}
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1 text-right font-mono">
-                <div className="text-slate-500">Discount: -₹{detail.order.discount_amount} | Service Fee: ₹{detail.order.service_fee}</div>
+                <div className="text-slate-500">
+                  Discount: -₹{detail.order.discount_amount} | Service Fee: ₹{detail.order.service_fee} | Delivery: ₹{detail.order.shipping_charge || 0}
+                </div>
+                {detail.order.service_charge_notice && (
+                  <div className="text-[11px] font-sans text-slate-500">
+                    {detail.order.service_charge_notice}
+                  </div>
+                )}
                 <div className="text-sm font-extrabold text-teal-600">Final Total: ₹{detail.order.final_total}</div>
               </div>
             </div>

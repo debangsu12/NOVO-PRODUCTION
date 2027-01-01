@@ -103,6 +103,7 @@ export function syncBillingCatalogueAndSettings(): void {
       UPDATE products
       SET status = 'archived', updated_at = datetime('now')
       WHERE UPPER(product_code) NOT IN (${codePlaceholders})
+        AND UPPER(product_code) != 'SYS-SUBSCRIPTION'
         AND status != 'archived'
     `).run(...activeCodes);
 

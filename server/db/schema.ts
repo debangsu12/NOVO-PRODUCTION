@@ -641,4 +641,85 @@ CREATE INDEX IF NOT EXISTS idx_billing_inv_number ON billing_invoices(invoice_nu
 CREATE INDEX IF NOT EXISTS idx_billing_inv_offline ON billing_invoices(client_offline_id);
 CREATE INDEX IF NOT EXISTS idx_novo_pts_cust_exp ON novo_point_transactions(customer_id, expires_at);
 CREATE INDEX IF NOT EXISTS idx_novo_pts_key_exp ON novo_point_transactions(customer_key, expires_at);
+
+-- 13. Atomic Sequential Counters, Delivery Methods & Customer Consent Records
+CREATE TABLE IF NOT EXISTS counters (
+  name TEXT PRIMARY KEY,
+  value INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS delivery_methods (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  conditions_text TEXT DEFAULT '',
+  badge_text TEXT DEFAULT '',
+  price_paise INTEGER,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  requires_address INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS delivery_method_options (
+  id TEXT PRIMARY KEY,
+  method_code TEXT NOT NULL,
+  option_code TEXT NOT NULL,
+  label TEXT NOT NULL,
+  price_paise INTEGER,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(method_code, option_code),
+  FOREIGN KEY (method_code) REFERENCES delivery_methods(code) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS customer_consents (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  notice_version TEXT NOT NULL,
+  accepted_terms INTEGER NOT NULL DEFAULT 0,
+  marketing_opt_in INTEGER NOT NULL DEFAULT 0,
+  ip_hash TEXT DEFAULT '',
+  user_agent TEXT DEFAULT '',
+  consented_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+  FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+);
+
+-- 14. Subscription Plans (empty until Admin creates plans) & Customer Subscriptions
+CREATE TABLE IF NOT EXISTS subscription_plans (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price_paise INTEGER NOT NULL CHECK (price_paise >= 0),
+  period_days INTEGER NOT NULL CHECK (period_days >= 1),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  subscription_code TEXT NOT NULL UNIQUE,
+  token_number TEXT NOT NULL UNIQUE,
+  customer_id TEXT NOT NULL,
+  customer_code TEXT NOT NULL,
+  plan_id TEXT NOT NULL,
+  plan_name TEXT NOT NULL,
+  price_paise INTEGER NOT NULL CHECK (price_paise >= 0),
+  period_days INTEGER NOT NULL CHECK (period_days >= 1),
+  order_id TEXT NOT NULL,
+  invoice_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'cancelled')),
+  purchased_at TEXT NOT NULL DEFAULT (datetime('now')),
+  starts_at TEXT,
+  ends_at TEXT,
+  FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE RESTRICT,
+  FOREIGN KEY (plan_id) REFERENCES subscription_plans(id) ON DELETE RESTRICT,
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+  FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE
+);
 `;
+

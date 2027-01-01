@@ -1,5 +1,5 @@
 import express from 'express';
-import { getDb, runTransaction } from '../db/database.ts';
+import { getDb, nextSequentialCounter, runTransaction } from '../db/database.ts';
 import {
   cleanStr,
   createSignedSessionToken,
@@ -8,6 +8,8 @@ import {
   verifyPasswordAsync,
 } from '../utils/crypto.ts';
 import { createRateLimiter, requireCustomerAuth } from '../middleware/auth.ts';
+import { computeSubscriptionDisplayStatus, formatCustomerCode } from '../utils/codes.ts';
+import { fromPaise } from '../../src/data/productsData.ts';
 
 const router = express.Router();
 
@@ -56,19 +58,37 @@ router.post('/register', customerRegisterLimiter, async (req, res) => {
   const { signedToken, tokenHash } = createSignedSessionToken('customer');
   const expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
 
+  let assignedCustomerCode = '';
   runTransaction((tx) => {
     tx.prepare('INSERT INTO users (id, email, password_hash, full_name, phone) VALUES (?, ?, ?, ?, ?)').run(
       userId, email, passHash, fullName, phone
     );
 
-    const cust = tx.prepare('SELECT id FROM customers WHERE LOWER(email) = ?').get(email) as { id: string } | undefined;
+    const cust = tx
+      .prepare('SELECT id, intl_customer_code FROM customers WHERE LOWER(email) = ?')
+      .get(email) as { id: string; intl_customer_code: string | null } | undefined;
+
     if (cust) {
-      tx.prepare('UPDATE customers SET user_id = ? WHERE id = ?').run(userId, cust.id);
+      let existingIntl = String(cust.intl_customer_code || '').trim();
+      if (!existingIntl) {
+        const seq = nextSequentialCounter(tx, 'customer_code');
+        existingIntl = formatCustomerCode(seq);
+        tx.prepare("UPDATE customers SET user_id = ?, intl_customer_code = ?, updated_at = datetime('now') WHERE id = ?").run(
+          userId,
+          existingIntl,
+          cust.id
+        );
+      } else {
+        tx.prepare("UPDATE customers SET user_id = ?, updated_at = datetime('now') WHERE id = ?").run(userId, cust.id);
+      }
+      assignedCustomerCode = existingIntl;
     } else {
+      const seq = nextSequentialCounter(tx, 'customer_code');
+      assignedCustomerCode = formatCustomerCode(seq);
       tx.prepare(`
-        INSERT INTO customers (id, user_id, customer_code, full_name, email, phone, segment, status)
-        VALUES (?, ?, ?, ?, ?, ?, 'new', 'active')
-      `).run(generateId('cust'), userId, `CUST-${Math.floor(4000 + Math.random() * 5999)}`, fullName, email, phone);
+        INSERT INTO customers (id, user_id, customer_code, intl_customer_code, full_name, email, phone, segment, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'new', 'active')
+      `).run(generateId('cust'), userId, assignedCustomerCode, assignedCustomerCode, fullName, email, phone);
     }
 
     tx.prepare('INSERT INTO customer_sessions (id, token_hash, user_id, ip_address, expires_at) VALUES (?, ?, ?, ?, ?)').run(
@@ -87,7 +107,7 @@ router.post('/register', customerRegisterLimiter, async (req, res) => {
 
   res.status(201).json({
     token: signedToken,
-    user: { id: userId, email, fullName, phone },
+    user: { id: userId, email, fullName, phone, customerCode: assignedCustomerCode },
   });
 });
 
@@ -131,6 +151,24 @@ router.post('/login', customerLoginLimiter, async (req, res) => {
     path: '/',
   });
 
+  const custRow = db
+    .prepare('SELECT id, intl_customer_code FROM customers WHERE user_id = ? OR LOWER(email) = ? LIMIT 1')
+    .get(String(user.id), email) as { id: string; intl_customer_code: string | null } | undefined;
+  let customerCode = custRow?.intl_customer_code ? String(custRow.intl_customer_code).trim() : '';
+  if (custRow && !customerCode) {
+    // Ensure registered accounts (e.g. seeded demo user) always carry a permanent INT-PA code
+    customerCode = runTransaction((tx) => {
+      const fresh = tx.prepare('SELECT intl_customer_code FROM customers WHERE id = ?').get(custRow.id) as { intl_customer_code: string | null } | undefined;
+      if (fresh?.intl_customer_code && String(fresh.intl_customer_code).trim()) {
+        return String(fresh.intl_customer_code).trim();
+      }
+      const seq = nextSequentialCounter(tx, 'customer_code');
+      const code = formatCustomerCode(seq);
+      tx.prepare('UPDATE customers SET intl_customer_code = ? WHERE id = ?').run(code, custRow.id);
+      return code;
+    });
+  }
+
   res.json({
     token: signedToken,
     user: {
@@ -138,6 +176,7 @@ router.post('/login', customerLoginLimiter, async (req, res) => {
       email: user.email,
       fullName: user.full_name,
       phone: user.phone,
+      customerCode: customerCode || null,
     },
   });
 });
@@ -154,11 +193,28 @@ router.post('/logout', requireCustomerAuth, (req, res) => {
 });
 
 router.get('/me', requireCustomerAuth, (req, res) => {
-  res.json({ user: req.customerUser });
+  // Never trust customerCode query params; always return authenticated user only
+  const user = req.customerUser!;
+  if (user.customerId && !user.customerCode) {
+    const code = runTransaction((tx) => {
+      const fresh = tx.prepare('SELECT intl_customer_code FROM customers WHERE id = ?').get(user.customerId) as { intl_customer_code: string | null } | undefined;
+      if (fresh?.intl_customer_code && String(fresh.intl_customer_code).trim()) {
+        return String(fresh.intl_customer_code).trim();
+      }
+      const seq = nextSequentialCounter(tx, 'customer_code');
+      const nextCode = formatCustomerCode(seq);
+      tx.prepare('UPDATE customers SET intl_customer_code = ? WHERE id = ?').run(nextCode, user.customerId);
+      return nextCode;
+    });
+    res.json({ user: { ...user, customerCode: code } });
+    return;
+  }
+  res.json({ user });
 });
 
 /**
- * Normal User: View ONLY their own orders (cannot view any other customer's orders).
+ * Normal User: View ONLY their own orders (cannot view any other customer's orders,
+ * even if they pass another customer's code in query params).
  */
 router.get('/orders', requireCustomerAuth, (req, res) => {
   const custId = req.customerUser!.customerId;
@@ -170,7 +226,8 @@ router.get('/orders', requireCustomerAuth, (req, res) => {
   const db = getDb();
   const orders = db
     .prepare(`
-      SELECT o.*, sh.carrier, sh.tracking_number, sh.status as shipment_status, invc.invoice_number
+      SELECT o.*, sh.carrier, sh.tracking_number, sh.status as shipment_status,
+             invc.invoice_number, invc.subscription_code, invc.token_number, invc.service_charge_notice as invoice_service_charge_notice
       FROM orders o
       LEFT JOIN shipments sh ON sh.order_id = o.id
       LEFT JOIN invoices invc ON invc.order_id = o.id
@@ -186,6 +243,57 @@ router.get('/orders', requireCustomerAuth, (req, res) => {
       ...o,
       items: items.filter((i) => String(i.order_id) === String(o.id)),
     })),
+  });
+});
+
+/**
+ * Normal User: View ONLY their own subscriptions (read-time expired calculation).
+ * Completely ignores any query parameter attempting to specify another customerCode.
+ */
+router.get('/subscriptions', requireCustomerAuth, (req, res) => {
+  const custId = req.customerUser!.customerId;
+  if (!custId) {
+    res.json({ subscriptions: [] });
+    return;
+  }
+
+  const rows = getDb()
+    .prepare(`
+      SELECT s.*, o.order_number, o.payment_status as order_payment_status, i.invoice_number
+      FROM subscriptions s
+      INNER JOIN orders o ON o.id = s.order_id
+      INNER JOIN invoices i ON i.id = s.invoice_id
+      WHERE s.customer_id = ?
+      ORDER BY s.purchased_at DESC, s.rowid DESC
+    `)
+    .all(custId) as Array<Record<string, unknown>>;
+
+  const nowMs = Date.now();
+  res.json({
+    subscriptions: rows.map((r) => {
+      const status = String(r.status || 'pending');
+      const endsAt = r.ends_at ? String(r.ends_at) : null;
+      return {
+        id: String(r.id),
+        subscriptionCode: String(r.subscription_code),
+        tokenNumber: String(r.token_number),
+        customerCode: String(r.customer_code || ''),
+        planId: String(r.plan_id),
+        planName: String(r.plan_name || ''),
+        priceRupees: fromPaise(Number(r.price_paise || 0)),
+        periodDays: Number(r.period_days || 0),
+        orderId: String(r.order_id),
+        orderNumber: String(r.order_number || ''),
+        orderPaymentStatus: String(r.order_payment_status || 'pending'),
+        invoiceId: String(r.invoice_id),
+        invoiceNumber: String(r.invoice_number || ''),
+        status,
+        displayStatus: computeSubscriptionDisplayStatus(status, endsAt, nowMs),
+        purchasedAt: String(r.purchased_at || ''),
+        startsAt: r.starts_at ? String(r.starts_at) : null,
+        endsAt,
+      };
+    }),
   });
 });
 

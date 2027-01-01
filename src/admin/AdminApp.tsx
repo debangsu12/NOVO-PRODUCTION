@@ -29,6 +29,7 @@ import {
   AlertTriangle,
   RefreshCw,
   Receipt,
+  Repeat,
 } from 'lucide-react';
 import { adminApi } from '../lib/adminApi';
 import { syncAttendanceToFirestore } from '../lib/firestoreWorkspace';
@@ -52,6 +53,9 @@ const InventoryModule = lazy(() =>
 );
 const OrdersModule = lazy(() =>
   import('./modules/OrdersModule').then((m) => ({ default: m.OrdersModule }))
+);
+const SubscriptionsModule = lazy(() =>
+  import('./modules/SubscriptionsModule').then((m) => ({ default: m.SubscriptionsModule }))
 );
 const CustomersModule = lazy(() =>
   import('./modules/CustomersModule').then((m) => ({ default: m.CustomersModule }))
@@ -165,6 +169,7 @@ const ADMIN_MODULE_SECTION_MAP: Record<string, string> = {
   workspace: 'Workspace',
   dashboard: 'Overview',
   orders: 'Commerce',
+  subscriptions: 'Commerce',
   products: 'Commerce',
   categories: 'Commerce',
   inventory: 'Commerce',
@@ -409,6 +414,7 @@ function AdminAppShell({ onExitToStore }: AdminAppProps) {
         { id: 'workspace', label: 'My Workspace & Duties', icon: UserCheck },
         { id: 'dashboard', label: 'Analytics & KPIs', icon: LayoutDashboard, perm: 'dashboard.view' },
         { id: 'orders', label: 'Orders & Fulfillment', icon: ShoppingCart, perm: 'orders.view' },
+        { id: 'subscriptions', label: 'Subscriptions', icon: Repeat, perm: 'orders.view' },
         { id: 'products', label: 'Products & Variants', icon: Package, perm: 'products.view' },
         { id: 'categories', label: 'Categories & Collections', icon: FolderTree, perm: 'products.view' },
         { id: 'inventory', label: 'Inventory & Purchases', icon: Boxes, perm: 'inventory.view' },
@@ -940,7 +946,14 @@ function AdminAppShell({ onExitToStore }: AdminAppProps) {
             {activeItem?.id === 'categories' && <CategoriesModule canManage={hasPerm('categories.manage')} />}
             {activeItem?.id === 'inventory' && <InventoryModule canAdjust={hasPerm('inventory.adjust')} />}
             {activeItem?.id === 'orders' && (
-              <OrdersModule canProcess={hasPerm('orders.process')} canRefund={hasPerm('orders.refund')} />
+              <OrdersModule
+                canProcess={hasPerm('orders.process')}
+                canRefund={hasPerm('orders.refund')}
+                canManagePayments={hasPerm('payments.manage')}
+              />
+            )}
+            {activeItem?.id === 'subscriptions' && (
+              <SubscriptionsModule canWrite={hasPerm('products.write')} />
             )}
             {activeItem?.id === 'customers' && <CustomersModule canManage={hasPerm('customers.manage')} />}
             {activeItem?.id === 'tickets' && <SupportTicketsModule canRespond={hasPerm('tickets.respond')} />}

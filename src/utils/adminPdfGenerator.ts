@@ -5,6 +5,7 @@ interface OrderPdfInput {
   items: any[];
   invoice?: any;
   shipment?: any;
+  subscriptions?: any[];
 }
 
 function addAgencyHeader(doc: jsPDF, docTitle: string, docNumber: string) {
@@ -28,9 +29,15 @@ function addAgencyHeader(doc: jsPDF, docTitle: string, docNumber: string) {
   doc.text(docNumber, 196, 22, { align: 'right' });
 }
 
-export function downloadOrderInvoicePdf({ order, items, invoice }: OrderPdfInput) {
+export function downloadOrderInvoicePdf({ order, items, invoice, subscriptions }: OrderPdfInput) {
   const doc = new jsPDF();
-  const invNum = invoice?.invoice_number || `INV-${order.order_number}`;
+  const invNum = invoice?.invoice_number || order.order_number || `INV-${order.id}`;
+  const customerCode = String(
+    order.customer_ref_code || invoice?.customer_ref_code || order.intl_customer_code || '000000000'
+  );
+  const serviceChargeNotice = String(
+    order.service_charge_notice || invoice?.service_charge_notice || ''
+  );
   addAgencyHeader(doc, 'Tax Invoice', invNum);
 
   doc.setTextColor(15, 23, 42);
@@ -39,17 +46,36 @@ export function downloadOrderInvoicePdf({ order, items, invoice }: OrderPdfInput
   doc.text('Bill To:', 14, 46);
   doc.setFont('helvetica', 'normal');
   doc.text(String(order.customer_name || 'Client'), 14, 52);
-  doc.text(String(order.customer_email || ''), 14, 57);
-  doc.text(String(order.customer_phone || ''), 14, 62);
+  doc.text(`Customer Code: ${customerCode}`, 14, 57);
+  doc.text(String(order.customer_email || ''), 14, 62);
+  if (order.customer_phone) doc.text(String(order.customer_phone), 14, 67);
 
   doc.setFont('helvetica', 'bold');
-  doc.text('Order Reference:', 130, 46);
+  doc.text('Order Reference:', 122, 46);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Order #: ${order.order_number}`, 130, 52);
-  doc.text(`Date: ${String(order.created_at || '').slice(0, 10)}`, 130, 57);
-  doc.text(`Payment: ${order.payment_method} (${order.payment_status})`, 130, 62);
+  doc.text(`Order #: ${order.order_number}`, 122, 52);
+  doc.text(`Date: ${String(order.created_at || '').slice(0, 10)}`, 122, 57);
+  const payStatusLabel =
+    String(order.payment_status || 'pending').toLowerCase() === 'paid'
+      ? 'PAID'
+      : String(order.payment_status || 'pending').replace(/_/g, ' ').toUpperCase();
+  doc.text(`Payment: ${order.payment_method} (${payStatusLabel})`, 122, 62);
 
-  let y = 76;
+  let y = 78;
+  if (Array.isArray(subscriptions) && subscriptions.length > 0) {
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    for (const s of subscriptions) {
+      doc.text(
+        `Subscription: ${s.subscription_code}  |  Token #: ${s.token_number}  |  ${s.plan_name}`,
+        14,
+        y
+      );
+      y += 6;
+    }
+    y += 2;
+  }
+
   doc.setFillColor(241, 245, 249);
   doc.rect(14, y, 182, 8, 'F');
   doc.setFont('helvetica', 'bold');
@@ -63,7 +89,7 @@ export function downloadOrderInvoicePdf({ order, items, invoice }: OrderPdfInput
 
   doc.setFont('helvetica', 'normal');
   for (const item of items) {
-    doc.text(String(item.sku || item.product_code), 16, y);
+    doc.text(String(item.sku || item.product_code).slice(0, 20), 16, y);
     doc.text(String(item.product_name).slice(0, 42), 52, y);
     doc.text(String(item.quantity), 135, y, { align: 'right' });
     doc.text(`INR ${Number(item.unit_sale_price).toFixed(2)}`, 165, y, { align: 'right' });
@@ -71,49 +97,75 @@ export function downloadOrderInvoicePdf({ order, items, invoice }: OrderPdfInput
     y += 7;
   }
 
+  const shippingCharge = Number(order.shipping_charge || 0);
+  const deliveryName = String(order.delivery_method_name || order.carrier || 'Standard Delivery');
+  const deliveryOpt = order.delivery_option_label ? ` (${order.delivery_option_label})` : '';
+  const deliveryLabel = `Delivery (${deliveryName}${deliveryOpt}):`.slice(0, 36);
+
   y += 8;
-  doc.line(120, y, 196, y);
+  doc.line(115, y, 196, y);
   y += 7;
-  doc.text('Gross Subtotal:', 125, y);
+  doc.text('Gross Subtotal:', 118, y);
   doc.text(`INR ${Number(order.gross_subtotal || 0).toFixed(2)}`, 193, y, { align: 'right' });
   y += 6;
-  doc.text('Discount Applied:', 125, y);
+  doc.text('Discount Applied:', 118, y);
   doc.text(`- INR ${Number(order.discount_amount || 0).toFixed(2)}`, 193, y, { align: 'right' });
   y += 6;
-  doc.text('Platform Service Fee:', 125, y);
+  doc.text('Service Charge:', 118, y);
   doc.text(`INR ${Number(order.service_fee || 0).toFixed(2)}`, 193, y, { align: 'right' });
+  if (serviceChargeNotice) {
+    y += 5;
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(serviceChargeNotice.slice(0, 88), 193, y, { align: 'right' });
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+  }
   y += 6;
-  doc.text('Included GST (18%):', 125, y);
+  doc.text(deliveryLabel, 118, y);
+  doc.text(shippingCharge === 0 ? 'FREE' : `INR ${shippingCharge.toFixed(2)}`, 193, y, { align: 'right' });
+  y += 6;
+  doc.text('Tax / GST:', 118, y);
   doc.text(`INR ${Number(order.tax_amount || 0).toFixed(2)}`, 193, y, { align: 'right' });
   y += 8;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('Grand Total:', 125, y);
+  doc.text('Grand Total:', 118, y);
   doc.text(`INR ${Number(order.final_total || 0).toFixed(2)}`, 193, y, { align: 'right' });
 
   doc.save(`${invNum}.pdf`);
 }
 
-export function downloadPaymentReceiptPdf({ order }: OrderPdfInput) {
+export function downloadPaymentReceiptPdf({ order, invoice, subscriptions }: OrderPdfInput) {
   const doc = new jsPDF();
-  addAgencyHeader(doc, 'Payment Receipt', order.order_number);
+  const isPaid = String(order.payment_status || '').toLowerCase() === 'paid';
+  const customerCode = String(
+    order.customer_ref_code || invoice?.customer_ref_code || order.intl_customer_code || '000000000'
+  );
+  addAgencyHeader(doc, isPaid ? 'Payment Receipt' : 'Payment Statement', order.order_number);
 
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text('Official Payment Confirmation', 14, 48);
+  doc.text(isPaid ? 'Official Payment Confirmation' : 'Payment Pending Summary', 14, 48);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   const lines = [
-    `Order Number: ${order.order_number}`,
+    `Order / Invoice #: ${order.order_number}`,
+    `Customer Code: ${customerCode}`,
     `Customer Name: ${order.customer_name} (${order.customer_email})`,
     `Payment Method: ${order.payment_method}`,
-    `Gateway Reference: ${order.payment_gateway_ref || 'VERIFIED'}`,
-    `Payment Status: ${String(order.payment_status).toUpperCase()}`,
-    `Amount Paid: INR ${Number(order.final_total || 0).toFixed(2)}`,
+    `Reference: ${order.payment_gateway_ref || (isPaid ? 'MANUAL-CONFIRMED' : 'PAYMENT PENDING')}`,
+    `Payment Status: ${isPaid ? 'PAID' : 'PAYMENT PENDING'}`,
+    `${isPaid ? 'Amount Paid' : 'Amount Due'}: INR ${Number(order.final_total || 0).toFixed(2)}`,
     `Timestamp: ${order.created_at}`,
   ];
+  if (Array.isArray(subscriptions) && subscriptions.length > 0) {
+    for (const s of subscriptions) {
+      lines.push(`Subscription: ${s.subscription_code} | Token #: ${s.token_number} | ${s.plan_name}`);
+    }
+  }
   let y = 60;
   for (const line of lines) {
     doc.text(line, 14, y);

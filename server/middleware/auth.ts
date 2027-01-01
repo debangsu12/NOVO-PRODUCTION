@@ -34,6 +34,7 @@ export interface AuthenticatedCustomerUser {
   fullName: string;
   phone: string;
   customerId: string | null;
+  customerCode: string | null;
   sessionId: string;
 }
 
@@ -355,7 +356,7 @@ export function requireCustomerAuth(req: Request, res: Response, next: NextFunct
     .prepare(`
       SELECT cs.id as session_id, cs.expires_at, cs.revoked,
              u.id as user_id, u.email, u.full_name, u.phone, u.status,
-             c.id as customer_id
+             c.id as customer_id, c.intl_customer_code
       FROM customer_sessions cs
       INNER JOIN users u ON u.id = cs.user_id
       LEFT JOIN customers c ON c.user_id = u.id OR LOWER(c.email) = LOWER(u.email)
@@ -379,6 +380,7 @@ export function requireCustomerAuth(req: Request, res: Response, next: NextFunct
     fullName: String(row.full_name),
     phone: String(row.phone || ''),
     customerId: row.customer_id ? String(row.customer_id) : null,
+    customerCode: row.intl_customer_code ? String(row.intl_customer_code) : null,
     sessionId: String(row.session_id),
   };
   next();

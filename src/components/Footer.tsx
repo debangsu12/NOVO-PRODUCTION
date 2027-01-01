@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Logo } from './Logo';
 import { ThemeSwitcher } from './ThemeSwitcher';
 import { ShieldCheck, Lock, Film } from 'lucide-react';
+import { NoticeModal } from './NoticeModal';
 
 interface FooterProps {
   onSelectServiceLink: (serviceId: string) => void;
@@ -14,6 +15,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenCustomerPortal,
   onOpenAdminPortal,
 }) => {
+  const [noticeOpen, setNoticeOpen] = useState(false);
   return (
     <footer className="bg-[#0F172A] text-slate-300 border-t border-slate-800 py-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -196,12 +198,18 @@ export const Footer: React.FC<FooterProps> = ({
               <span className="text-gray-400 font-medium">Theme:</span>
               <ThemeSwitcher variant="segmented" />
             </div>
-            <span className="hover:text-gray-400 transition-colors cursor-pointer hidden md:inline">Confidentiality Protocol</span>
-            <span className="hover:text-gray-400 transition-colors cursor-pointer hidden md:inline">Commercial Licensing</span>
+            <button
+              type="button"
+              onClick={() => setNoticeOpen(true)}
+              className="hover:text-teal-300 text-slate-300 underline underline-offset-4 transition-colors cursor-pointer"
+            >
+              Terms &amp; Privacy
+            </button>
           </div>
         </div>
 
       </div>
+      <NoticeModal isOpen={noticeOpen} onClose={() => setNoticeOpen(false)} />
     </footer>
   );
 };

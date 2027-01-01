@@ -8,6 +8,7 @@ import { Navbar } from './components/Navbar';
 import { Hero } from './components/Hero';
 import { Marquee } from './components/Marquee';
 import { ServicesSection } from './components/ServicesSection';
+import { PortfolioWorksSection } from './components/PortfolioWorksSection';
 import { ServiceEstimator } from './components/ServiceEstimator';
 import { KeyImpactSection } from './components/KeyImpactSection';
 import { WorkspaceHub } from './components/WorkspaceHub';
@@ -103,6 +104,12 @@ function AppContent() {
       if (hash === '#products-services' || hash === '#products' || hash === '#catalog') {
         setCurrentView('catalog');
         window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (hash === '#works') {
+        setCurrentView('home');
+        setTimeout(() => {
+          const el = document.getElementById('works');
+          if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }, 120);
       }
     };
     handleHashChange();
@@ -203,11 +210,11 @@ function AppContent() {
     if (currentView !== 'home') {
       setCurrentView('home');
       setTimeout(() => {
-        const el = document.getElementById('impact') || document.getElementById('services');
+        const el = document.getElementById('works') || document.getElementById('impact');
         if (el) el.scrollIntoView({ behavior: 'smooth' });
       }, 100);
     } else {
-      const el = document.getElementById('impact') || document.getElementById('services');
+      const el = document.getElementById('works') || document.getElementById('impact');
       if (el) el.scrollIntoView({ behavior: 'smooth' });
     }
   };
@@ -371,6 +378,11 @@ function AppContent() {
               onQuickBook={handleSelectService}
               onExploreDetails={handleExploreDetails}
               selectedServiceId={selectedCoreServiceId}
+            />
+
+            {/* Real Selected Works, Working Examples & Creative Workflow */}
+            <PortfolioWorksSection
+              onOpenBooking={handleOpenGeneralBooking}
             />
 
             {/* Standalone Interactive Service Estimator & Calculator Widget */}

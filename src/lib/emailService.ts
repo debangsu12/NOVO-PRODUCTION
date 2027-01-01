@@ -213,3 +213,77 @@ export async function sendBookingAlert(payload: BookingEmailPayload): Promise<Di
     message: 'Order recorded successfully.',
   };
 }
+
+/**
+ * Dispatches an invoice summary copy directly to a customer-specified email address.
+ * Never claims "Sent" unless the EmailJS delivery call succeeds cleanly.
+ */
+export async function sendCustomerInvoiceEmail(
+  recipientEmail: string,
+  payload: BookingEmailPayload
+): Promise<{ success: boolean; message: string; error?: string }> {
+  const trimmedEmail = String(recipientEmail || '').trim();
+  if (!validateEmail(trimmedEmail)) {
+    return {
+      success: false,
+      message: 'Invalid email address',
+      error: 'Please enter a valid email address.',
+    };
+  }
+
+  if (!EMAILJS_PUBLIC_KEY || !EMAILJS_SERVICE_ID || !EMAILJS_TEMPLATE_ID) {
+    return {
+      success: false,
+      message: 'Email service is not configured',
+      error: 'Email delivery is not configured yet. Please use Copy Summary or Download Invoice.',
+    };
+  }
+
+  const sanitizedName = sanitizeText(payload.customerName || 'Valued Client', 100);
+  const sanitizedPhone = payload.customerPhone
+    ? validatePhone(payload.customerPhone)
+      ? sanitizeText(payload.customerPhone, 25)
+      : 'Not provided'
+    : 'Not provided';
+  const sanitizedAddress = sanitizeText(payload.customerAddress || 'Digital Delivery', 300);
+  const sanitizedNotes = payload.notes ? sanitizeText(payload.notes, 1000) : 'None';
+
+  const templateParams: Record<string, unknown> = {
+    to_email: trimmedEmail,
+    admin_email: trimmedEmail,
+    booking_id: payload.bookingId,
+    customer_name: sanitizedName,
+    customer_email: trimmedEmail,
+    customer_phone: sanitizedPhone,
+    customer_address: sanitizedAddress,
+    order_items: payload.serviceItemsSummary,
+    original_subtotal: formatNoCommaRupees(payload.grossSubtotal),
+    discount_savings: `-${formatNoCommaRupees(payload.discountSavings)}`,
+    subtotal: formatNoCommaRupees(payload.netSubtotal ?? payload.grossSubtotal),
+    service_fee: `+${formatNoCommaRupees(payload.serviceFee)}`,
+    service_fee_code: payload.serviceFeeCode || '',
+    round_off: formatSignedRoundOff(payload.roundOff),
+    final_total: formatNoCommaRupees(payload.finalTotal),
+    notes: sanitizedNotes,
+    subject: `Novo Productions Invoice Summary - ${payload.bookingId} (${formatNoCommaRupees(payload.finalTotal)})`,
+  };
+
+  try {
+    await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, templateParams, {
+      publicKey: EMAILJS_PUBLIC_KEY,
+    });
+    return {
+      success: true,
+      message: 'Sent',
+    };
+  } catch (err: unknown) {
+    const reason =
+      (err as { text?: string })?.text ||
+      (err instanceof Error ? err.message : 'Unable to reach email service.');
+    return {
+      success: false,
+      message: 'Failed to send email',
+      error: `Email delivery failed (${reason}). Please retry or use Copy / Download.`,
+    };
+  }
+}

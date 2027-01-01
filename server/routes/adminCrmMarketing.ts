@@ -3,6 +3,12 @@ import { getDb, runTransaction } from '../db/database.ts';
 import { cleanStr, generateId } from '../utils/crypto.ts';
 import { logAuditEvent } from '../utils/audit.ts';
 import { requireAdminAuth, requirePermission } from '../middleware/auth.ts';
+import { fromPaise, toPaise } from '../../src/data/productsData.ts';
+import { getNoticeConfig } from '../config/noticeConfig.ts';
+import {
+  formatDefaultServiceChargeNotice,
+  getServiceChargeSettings,
+} from '../config/serviceCharge.ts';
 
 const router = express.Router();
 router.use(requireAdminAuth);
@@ -23,8 +29,8 @@ router.get('/customers', requirePermission('customers.view'), (req, res) => {
     params.push(segment);
   }
   if (search) {
-    clauses.push('(LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(customer_code) LIKE ?)');
-    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    clauses.push('(LOWER(full_name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(customer_code) LIKE ? OR LOWER(COALESCE(intl_customer_code, \'\')) LIKE ?)');
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
   if (clauses.length > 0) query += ' WHERE ' + clauses.join(' AND ');
   query += ' ORDER BY ltv DESC, created_at DESC';
@@ -388,6 +394,241 @@ router.put('/settings', requirePermission('settings.manage'), (req, res) => {
   });
 
   res.json({ success: true });
+});
+
+router.get('/settings/delivery', requirePermission('settings.manage'), (_req, res) => {
+  const db = getDb();
+  const methods = db.prepare('SELECT * FROM delivery_methods ORDER BY sort_order ASC').all() as Array<Record<string, unknown>>;
+  const options = db.prepare('SELECT * FROM delivery_method_options ORDER BY sort_order ASC').all() as Array<Record<string, unknown>>;
+
+  res.json({
+    methods: methods.map((m) => ({
+      id: String(m.id),
+      code: String(m.code),
+      name: String(m.name),
+      description: String(m.description || ''),
+      conditionsText: String(m.conditions_text || ''),
+      badgeText: String(m.badge_text || ''),
+      pricePaise: m.price_paise !== null && m.price_paise !== undefined ? Number(m.price_paise) : null,
+      priceRupees: m.price_paise !== null && m.price_paise !== undefined ? fromPaise(Number(m.price_paise)) : null,
+      isActive: Number(m.is_active) === 1,
+      requiresAddress: Number(m.requires_address) === 1,
+      options: options
+        .filter((o) => String(o.method_code) === String(m.code))
+        .map((o) => ({
+          id: String(o.id),
+          optionCode: String(o.option_code),
+          label: String(o.label),
+          pricePaise: o.price_paise !== null && o.price_paise !== undefined ? Number(o.price_paise) : null,
+          priceRupees: o.price_paise !== null && o.price_paise !== undefined ? fromPaise(Number(o.price_paise)) : null,
+          isActive: Number(o.is_active) === 1,
+        })),
+    })),
+  });
+});
+
+router.put('/settings/delivery', requirePermission('settings.manage'), (req, res) => {
+  const actor = req.adminEmployee!;
+  const methods = req.body?.methods;
+  if (!Array.isArray(methods)) {
+    res.status(400).json({ error: 'Delivery methods array is required.' });
+    return;
+  }
+
+  try {
+    runTransaction((tx) => {
+      for (const m of methods) {
+        const code = cleanStr(m?.code, 40).toLowerCase();
+        if (!code) continue;
+        const existing = tx.prepare('SELECT id FROM delivery_methods WHERE code = ?').get(code);
+        if (!existing) {
+          throw new Error(`Unknown delivery method "${code}".`);
+        }
+
+        let pricePaise: number | null = null;
+        if (m.priceRupees !== null && m.priceRupees !== undefined && String(m.priceRupees).trim() !== '') {
+          const val = Number(m.priceRupees);
+          if (!Number.isFinite(val) || val < 0 || val > 500000) {
+            throw new Error(`Invalid price for delivery method "${code}".`);
+          }
+          pricePaise = toPaise(val);
+        }
+
+        tx.prepare(`
+          UPDATE delivery_methods
+          SET price_paise = ?,
+              is_active = ?,
+              conditions_text = ?,
+              badge_text = ?,
+              updated_at = datetime('now')
+          WHERE code = ?
+        `).run(
+          pricePaise,
+          m.isActive === false ? 0 : 1,
+          cleanStr(m.conditionsText, 300),
+          cleanStr(m.badgeText, 80),
+          code
+        );
+
+        if (Array.isArray(m.options)) {
+          for (const opt of m.options) {
+            const optCode = cleanStr(opt?.optionCode, 40).toLowerCase();
+            if (!optCode) continue;
+            let optPaise: number | null = null;
+            if (opt.priceRupees !== null && opt.priceRupees !== undefined && String(opt.priceRupees).trim() !== '') {
+              const val = Number(opt.priceRupees);
+              if (!Number.isFinite(val) || val < 0 || val > 500000) {
+                throw new Error(`Invalid price for option "${optCode}".`);
+              }
+              optPaise = toPaise(val);
+            }
+            tx.prepare(`
+              UPDATE delivery_method_options
+              SET price_paise = ?, is_active = ?
+              WHERE method_code = ? AND option_code = ?
+            `).run(optPaise, opt.isActive === false ? 0 : 1, code, optCode);
+          }
+        }
+      }
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to save delivery settings.' });
+    return;
+  }
+
+  logAuditEvent({
+    employeeId: actor.id,
+    employeeCode: actor.employeeCode,
+    action: 'DELIVERY_SETTINGS_UPDATED',
+    module: 'System',
+    targetType: 'delivery_methods',
+    targetId: 'global',
+    details: { updatedCodes: methods.map((m: any) => m?.code) },
+    ipAddress: req.ip || '',
+  });
+
+  res.json({ success: true });
+});
+
+router.get('/settings/legal', requirePermission('settings.manage'), (_req, res) => {
+  res.json(getNoticeConfig());
+});
+
+router.put('/settings/legal', requirePermission('settings.manage'), (req, res) => {
+  const actor = req.adminEmployee!;
+  const body = req.body || {};
+
+  runTransaction((tx) => {
+    const upsert = tx.prepare(`
+      INSERT INTO system_settings (setting_key, setting_value, category, updated_by, updated_at)
+      VALUES (?, ?, 'legal', ?, datetime('now'))
+      ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_by = excluded.updated_by, updated_at = datetime('now')
+    `);
+    if (typeof body.legalReviewDone === 'boolean') {
+      upsert.run('legal_review_done', body.legalReviewDone ? 'true' : 'false', actor.id);
+    }
+    if (typeof body.grievanceEmail === 'string' && body.grievanceEmail.trim()) {
+      upsert.run('legal_grievance_email', cleanStr(body.grievanceEmail, 160), actor.id);
+    }
+    if (typeof body.retentionContact === 'string' && body.retentionContact.trim()) {
+      upsert.run('legal_retention_contact', cleanStr(body.retentionContact, 300), actor.id);
+    }
+    if (typeof body.retentionOrders === 'string' && body.retentionOrders.trim()) {
+      upsert.run('legal_retention_orders', cleanStr(body.retentionOrders, 300), actor.id);
+    }
+  });
+
+  logAuditEvent({
+    employeeId: actor.id,
+    employeeCode: actor.employeeCode,
+    action: 'LEGAL_SETTINGS_UPDATED',
+    module: 'System',
+    targetType: 'system_settings',
+    targetId: 'legal',
+    details: { legalReviewDone: body.legalReviewDone },
+    ipAddress: req.ip || '',
+  });
+
+  res.json(getNoticeConfig());
+});
+
+router.get('/settings/service-charge', requirePermission('settings.manage'), (_req, res) => {
+  res.json(getServiceChargeSettings(getDb()));
+});
+
+router.put('/settings/service-charge', requirePermission('settings.manage'), (req, res) => {
+  const actor = req.adminEmployee!;
+  const body = req.body || {};
+  const db = getDb();
+  const current = getServiceChargeSettings(db);
+
+  const enabled = typeof body.enabled === 'boolean' ? body.enabled : current.enabled;
+  const percent = body.percent !== undefined ? Number(body.percent) : current.percent;
+  const capRupees = body.capRupees !== undefined ? Number(body.capRupees) : current.capRupees;
+
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    res.status(400).json({ error: 'Service charge percent must be between 0 and 100.' });
+    return;
+  }
+  if (!Number.isFinite(capRupees) || capRupees < 0 || capRupees > 1_000_000) {
+    res.status(400).json({ error: 'Maximum cap in rupees must be 0 or greater.' });
+    return;
+  }
+
+  let noticeCustom = current.noticeCustom;
+  let noticeText = current.noticeText;
+
+  if (body.resetNoticeToDefault === true) {
+    noticeCustom = false;
+    noticeText = formatDefaultServiceChargeNotice(percent, capRupees);
+  } else if (typeof body.noticeText === 'string') {
+    const trimmed = cleanStr(body.noticeText, 400);
+    const defaultForNew = formatDefaultServiceChargeNotice(percent, capRupees);
+    const defaultForOld = formatDefaultServiceChargeNotice(current.percent, current.capRupees);
+    if (!trimmed || trimmed === defaultForNew) {
+      noticeCustom = false;
+      noticeText = defaultForNew;
+    } else if (trimmed === defaultForOld && !current.noticeCustom) {
+      // Unedited notice auto-regenerates when percent or cap changed
+      noticeCustom = false;
+      noticeText = defaultForNew;
+    } else {
+      noticeCustom = true;
+      noticeText = trimmed;
+    }
+  } else if (!noticeCustom) {
+    noticeText = formatDefaultServiceChargeNotice(percent, capRupees);
+  }
+
+  runTransaction((tx) => {
+    const upsert = tx.prepare(`
+      INSERT INTO system_settings (setting_key, setting_value, category, updated_by, updated_at)
+      VALUES (?, ?, 'service_charge', ?, datetime('now'))
+      ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_by = excluded.updated_by, updated_at = datetime('now')
+    `);
+    upsert.run('service_charge_enabled', enabled ? 'true' : 'false', actor.id);
+    upsert.run('service_charge_percent', String(Number(percent.toFixed(2))), actor.id);
+    upsert.run('service_charge_cap_rupees', String(Number(capRupees.toFixed(2))), actor.id);
+    upsert.run('service_charge_notice_text', noticeText, actor.id);
+    upsert.run('service_charge_notice_custom', noticeCustom ? 'true' : 'false', actor.id);
+  });
+
+  const updated = getServiceChargeSettings(db);
+  logAuditEvent({
+    employeeId: actor.id,
+    employeeCode: actor.employeeCode,
+    action: 'SERVICE_CHARGE_SETTINGS_UPDATED',
+    module: 'System',
+    targetType: 'system_settings',
+    targetId: 'service_charge',
+    details: {
+      previous: current,
+      updated,
+    },
+    ipAddress: req.ip || '',
+  });
+
+  res.json(updated);
 });
 
 router.get('/audit-logs', requirePermission('audit.view'), (req, res) => {

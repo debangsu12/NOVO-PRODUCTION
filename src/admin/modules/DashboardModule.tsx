@@ -66,6 +66,29 @@ export function DashboardModule({ onNavigateTab }: Props) {
 
   return (
     <div className="space-y-6">
+      {data?.legalReviewDone === false && (
+        <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+          <span className="font-bold flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+            Privacy notice has not been reviewed by a lawyer yet.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                window.sessionStorage.setItem('novo_settings_subtab', 'legal');
+              } catch {
+                // ignore
+              }
+              onNavigateTab('settings');
+            }}
+            className="text-xs font-extrabold underline cursor-pointer shrink-0 text-left sm:text-right"
+          >
+            Review in Settings &gt; Legal
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-3 flex items-center justify-between text-xs text-red-500">
           <span>{error}</span>
@@ -124,7 +147,7 @@ export function DashboardModule({ onNavigateTab }: Props) {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>Net Revenue</span>
+            <span>Net Revenue (Paid Only)</span>
             <IndianRupee className="w-4 h-4 text-teal-600" />
           </div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-2">
@@ -133,6 +156,12 @@ export function DashboardModule({ onNavigateTab }: Props) {
           <div className="text-[11px] text-teal-600 dark:text-teal-400 font-semibold mt-1">
             AOV: ₹{Number(kpis.avgOrderValue || 0).toLocaleString('en-IN')}
             {data?.canFinancial && kpis.estimatedProfit != null ? ` · Est. Margin: ₹${Number(kpis.estimatedProfit).toLocaleString('en-IN')}` : ''}
+          </div>
+          <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-between">
+            <span>Awaiting Payment</span>
+            <span className="font-mono font-bold">
+              ₹{Number(kpis.awaitingPayment || 0).toLocaleString('en-IN')} ({kpis.awaitingPaymentCount || 0})
+            </span>
           </div>
         </div>
 

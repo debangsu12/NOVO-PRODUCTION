@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { X, User, Package, MapPin, LifeBuoy, LogOut, Plus, Trash2, Send } from 'lucide-react';
-import { getCustomerToken, setCustomerToken, storeApi } from '../lib/storeApi';
+import { X, User, Package, MapPin, LifeBuoy, LogOut, Plus, Trash2, Send, Repeat } from 'lucide-react';
+import {
+  getCustomerToken,
+  setCustomerToken,
+  storeApi,
+  type CustomerSubscription,
+  type SubscriptionPlan,
+} from '../lib/storeApi';
 
 interface Props {
   isOpen: boolean;
@@ -11,8 +17,10 @@ export function CustomerPortalModal({ isOpen, onClose }: Props) {
   const [user, setUser] = useState<any | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authForm, setAuthForm] = useState({ fullName: '', email: '', phone: '', password: '' });
-  const [tab, setTab] = useState<'orders' | 'addresses' | 'support'>('orders');
+  const [tab, setTab] = useState<'orders' | 'subscriptions' | 'addresses' | 'support'>('orders');
   const [orders, setOrders] = useState<any[]>([]);
+  const [subscriptions, setSubscriptions] = useState<CustomerSubscription[]>([]);
+  const [availablePlans, setAvailablePlans] = useState<SubscriptionPlan[]>([]);
   const [addresses, setAddresses] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [addrForm, setAddrForm] = useState({ label: 'Home', line1: '', city: '', state: '', postalCode: '' });
@@ -26,12 +34,16 @@ export function CustomerPortalModal({ isOpen, onClose }: Props) {
     try {
       const me = await storeApi.me();
       setUser(me.user);
-      const [oRes, aRes, tRes] = await Promise.all([
+      const [oRes, sRes, pRes, aRes, tRes] = await Promise.all([
         storeApi.getMyOrders(),
+        storeApi.getMySubscriptions(),
+        storeApi.getSubscriptionPlans(),
         storeApi.getMyAddresses(),
         storeApi.getMyTickets(),
       ]);
       setOrders(oRes.orders || []);
+      setSubscriptions(sRes.subscriptions || []);
+      setAvailablePlans(pRes.plans || []);
       setAddresses(aRes.addresses || []);
       setTickets(tRes.tickets || []);
     } catch (err) {
@@ -186,12 +198,20 @@ export function CustomerPortalModal({ isOpen, onClose }: Props) {
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div>
-                  <div className="text-sm font-bold">{user.fullName}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold">{user.fullName}</span>
+                    {user.customerCode && (
+                      <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 font-mono text-[11px] font-bold">
+                        {user.customerCode}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-slate-500">{user.email}</div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {[
-                    { id: 'orders', label: `My Orders (${orders.length})`, icon: Package },
+                    { id: 'orders', label: `Orders (${orders.length})`, icon: Package },
+                    { id: 'subscriptions', label: `Subscriptions (${subscriptions.length})`, icon: Repeat },
                     { id: 'addresses', label: `Addresses (${addresses.length})`, icon: MapPin },
                     { id: 'support', label: `Support (${tickets.length})`, icon: LifeBuoy },
                   ].map((t) => (
@@ -230,21 +250,148 @@ export function CustomerPortalModal({ isOpen, onClose }: Props) {
                   {orders.length === 0 ? (
                     <p className="text-slate-500">No orders placed yet.</p>
                   ) : (
-                    orders.map((o) => (
-                      <div key={o.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                        <div className="flex justify-between items-center">
-                          <span className="font-mono font-bold text-teal-600">{o.order_number}</span>
-                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 uppercase font-bold text-[10px]">
-                            {String(o.status).replace(/_/g, ' ')}
-                          </span>
+                    orders.map((o) => {
+                      const isPaid = String(o.payment_status || 'pending').toLowerCase() === 'paid';
+                      const shipCharge = Number(o.shipping_charge || 0);
+                      const delivName = o.delivery_method_name
+                        ? `${o.delivery_method_name}${o.delivery_option_label ? ` (${o.delivery_option_label})` : ''}`
+                        : o.carrier || 'Cloud Vault';
+                      return (
+                        <div key={o.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="flex flex-wrap justify-between items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-teal-600">{o.order_number}</span>
+                              {o.invoice_number && o.invoice_number !== o.order_number && (
+                                <span className="font-mono text-[10px] text-slate-500">({o.invoice_number})</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`px-2 py-0.5 rounded uppercase font-bold text-[10px] ${
+                                  isPaid
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {isPaid ? 'Paid' : 'Payment Pending'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 uppercase font-bold text-[10px]">
+                                {String(o.status).replace(/_/g, ' ')}
+                              </span>
+                            </div>
+                          </div>
+                          {(o.subscription_code || o.token_number) && (
+                            <div className="text-[11px] font-mono text-amber-600 dark:text-amber-400">
+                              {o.subscription_code ? `Subscription: ${o.subscription_code}` : ''}
+                              {o.subscription_code && o.token_number ? ' · ' : ''}
+                              {o.token_number ? `Token #${o.token_number}` : ''}
+                            </div>
+                          )}
+                          <div className="text-slate-500 flex flex-wrap justify-between gap-2">
+                            <span>
+                              Placed: {String(o.created_at).slice(0, 16)} · Delivery: {delivName} (
+                              {shipCharge === 0 ? 'FREE' : `₹${shipCharge.toLocaleString('en-IN')}`})
+                              {o.tracking_number ? ` · ${o.tracking_number}` : ''}
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              ₹{Number(o.final_total || 0).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          {o.service_charge_notice && (
+                            <div className="text-[11px] text-slate-400">{o.service_charge_notice}</div>
+                          )}
                         </div>
-                        <div className="text-slate-500 flex justify-between">
-                          <span>Placed: {String(o.created_at).slice(0, 16)} · Carrier: {o.carrier || 'Cloud Vault'} ({o.tracking_number})</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">₹{o.final_total}</span>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
+                </div>
+              )}
+
+              {tab === 'subscriptions' && (
+                <div className="space-y-5 text-xs">
+                  <div className="space-y-2.5">
+                    <div className="font-bold uppercase tracking-wider text-[11px] text-slate-500">
+                      My Subscriptions
+                    </div>
+                    {subscriptions.length === 0 ? (
+                      <p className="text-slate-500">You have not purchased any subscriptions yet.</p>
+                    ) : (
+                      subscriptions.map((sub) => {
+                        const badgeCls =
+                          sub.displayStatus === 'active'
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : sub.displayStatus === 'expired'
+                              ? 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+                        return (
+                          <div key={sub.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <div>
+                                <div className="font-bold text-sm text-slate-900 dark:text-white">{sub.planName}</div>
+                                <div className="font-mono text-[11px] text-teal-600">
+                                  {sub.subscriptionCode} · Token #{sub.tokenNumber}
+                                </div>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded uppercase font-bold text-[10px] ${badgeCls}`}>
+                                {sub.displayStatus}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-500">
+                              <div>
+                                Invoice: <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{sub.invoiceNumber}</span>
+                              </div>
+                              <div>
+                                Start: <span className="font-mono">{sub.startsAt ? sub.startsAt.slice(0, 10) : 'Awaiting payment'}</span>
+                              </div>
+                              <div>
+                                End: <span className="font-mono">{sub.endsAt ? sub.endsAt.slice(0, 10) : `${sub.periodDays} days after payment`}</span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                    <div className="font-bold uppercase tracking-wider text-[11px] text-slate-500">
+                      Available Plans
+                    </div>
+                    {availablePlans.length === 0 ? (
+                      <p className="text-slate-500">No subscription plans are currently published.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {availablePlans.map((plan) => (
+                          <div key={plan.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3">
+                            <div>
+                              <div className="flex justify-between items-start gap-2">
+                                <div className="font-bold text-sm text-slate-900 dark:text-white">{plan.name}</div>
+                                <span className="font-mono font-extrabold text-teal-600 shrink-0">
+                                  ₹{Number(plan.priceRupees).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {plan.periodDays} {plan.periodDays === 1 ? 'day' : 'days'} · No auto-renewal
+                              </div>
+                              {plan.description && (
+                                <p className="text-slate-600 dark:text-slate-300 mt-2">{plan.description}</p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent('novo-checkout-subscription', { detail: plan }));
+                                onClose();
+                              }}
+                              className="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
+                            >
+                              Buy Plan
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

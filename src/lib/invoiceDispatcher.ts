@@ -54,7 +54,13 @@ export function generateHtmlInvoice(
   cartItems: CartItem[],
   totals: CartCalculationResult,
   inquiryId: string,
-  dateStr: string
+  dateStr: string,
+  delivery?: { label: string; charge: number },
+  meta?: {
+    customerCode?: string | null;
+    serviceChargeNotice?: string;
+    subscriptions?: Array<{ subscriptionCode: string; tokenNumber: string; planName: string; periodDays?: number }>;
+  }
 ): string {
   const customerName = escapeHtml(sanitizeText(customer.fullName || customer.name || 'Valued Client', 100));
   const customerPhone = escapeHtml(sanitizeText(customer.phone || customer.phoneNumber || 'Not provided', 25));
@@ -63,6 +69,11 @@ export function generateHtmlInvoice(
   const customerNotes = customer.notes ? escapeHtml(sanitizeText(customer.notes, 1000)) : '';
   const safeInquiryId = escapeHtml(sanitizeText(inquiryId, 64));
   const safeDateStr = escapeHtml(sanitizeText(dateStr, 64));
+  const safeCustomerCode = escapeHtml(sanitizeText(meta?.customerCode || '000000000', 40));
+  const safeServiceChargeNotice = meta?.serviceChargeNotice
+    ? escapeHtml(sanitizeText(meta.serviceChargeNotice, 300))
+    : '';
+  const safeSubscriptions = Array.isArray(meta?.subscriptions) ? meta!.subscriptions! : [];
 
   const rows = cartItems
     .map((item, index) => {
@@ -111,7 +122,7 @@ export function generateHtmlInvoice(
             <div style="font-size: 11px; color: #94A7B0;">Founder: Debangsu Chakraborty | Telco Colony, Jamshedpur</div>
           </td>
           <td style="text-align: right;">
-            <div style="display: inline-block; padding: 4px 10px; background: #C04020; color: #ffffff; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase;">Order Inquiry</div>
+            <div style="display: inline-block; padding: 4px 10px; background: #d97706; color: #ffffff; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase;">Payment Pending</div>
             <div style="font-size: 12px; font-family: monospace; color: #e4e4e7; margin-top: 6px; font-weight: 700;">${safeInquiryId}</div>
             <div style="font-size: 11px; color: #a1a1aa;">${safeDateStr}</div>
           </td>
@@ -123,8 +134,12 @@ export function generateHtmlInvoice(
       <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #36D1DC; font-weight: 700; margin-bottom: 10px;">Customer Details</div>
       <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
         <tr>
-          <td style="padding: 4px 0; color: #a1a1aa; width: 140px;">Client Name:</td>
+          <td style="padding: 4px 0; color: #a1a1aa; width: 160px;">Client Name:</td>
           <td style="padding: 4px 0; color: #ffffff; font-weight: 600;">${customerName}</td>
+        </tr>
+        <tr>
+          <td style="padding: 4px 0; color: #a1a1aa;">Customer Code:</td>
+          <td style="padding: 4px 0; color: #36D1DC; font-family: monospace; font-weight: 700;">${safeCustomerCode}</td>
         </tr>
         <tr>
           <td style="padding: 4px 0; color: #a1a1aa;">Phone / WhatsApp:</td>
@@ -138,6 +153,15 @@ export function generateHtmlInvoice(
           <td style="padding: 4px 0; color: #a1a1aa;">Delivery / Address:</td>
           <td style="padding: 4px 0; color: #e4e4e7;">${customerAddress}</td>
         </tr>
+        ${safeSubscriptions
+          .map(
+            (s) => `
+        <tr>
+          <td style="padding: 4px 0; color: #a1a1aa;">Subscription / Token:</td>
+          <td style="padding: 4px 0; color: #fbbf24; font-family: monospace; font-weight: 700;">${escapeHtml(s.subscriptionCode)} · Token #${escapeHtml(s.tokenNumber)} (${escapeHtml(s.planName)})</td>
+        </tr>`
+          )
+          .join('')}
         ${
           customerNotes
             ? `
@@ -178,13 +202,25 @@ export function generateHtmlInvoice(
             <td style="padding: 5px 0; text-align: right; font-family: monospace; color: #34d399; font-weight: 700;">-${formatNoCommaRupees(totals.totalDiscount)}</td>
           </tr>
           <tr>
-            <td style="padding: 5px 0; color: #a1a1aa; border-top: 1px solid #27272a; padding-top: 8px;">Subtotal After Discount:</td>
+            <td style="padding: 5px 0; color: #a1a1aa; border-top: 1px solid #27272a; padding-top: 8px;">Transaction Amount (After Discount):</td>
             <td style="padding: 5px 0; text-align: right; font-family: monospace; color: #e4e4e7; border-top: 1px solid #27272a; padding-top: 8px;">${formatNoCommaRupees(totals.netSubtotal)}</td>
           </tr>
           <tr>
-            <td style="padding: 5px 0; color: #a1a1aa;">Mandatory Service Fee${totals.serviceFeeCode ? ` (${escapeHtml(totals.serviceFeeCode)})` : ''}:</td>
-            <td style="padding: 5px 0; text-align: right; font-family: monospace; color: #e4e4e7;">+${formatNoCommaRupees(totals.serviceFee)}</td>
+            <td style="padding: 5px 0; color: #a1a1aa;">
+              Service Charge
+              ${safeServiceChargeNotice ? `<div style="font-size: 11px; color: #71717a; margin-top: 2px;">${safeServiceChargeNotice}</div>` : ''}
+            </td>
+            <td style="padding: 5px 0; text-align: right; font-family: monospace; color: #e4e4e7; vertical-align: top;">+${formatNoCommaRupees(totals.serviceFee)}</td>
           </tr>
+          ${
+            delivery
+              ? `
+          <tr>
+            <td style="padding: 5px 0; color: #a1a1aa;">Delivery (${escapeHtml(delivery.label)}):</td>
+            <td style="padding: 5px 0; text-align: right; font-family: monospace; color: ${delivery.charge === 0 ? '#34d399' : '#e4e4e7'};">${delivery.charge === 0 ? 'FREE' : `+${formatNoCommaRupees(delivery.charge)}`}</td>
+          </tr>`
+              : ''
+          }
           <tr>
             <td style="padding: 5px 0 8px 0; color: #a1a1aa;">Round-Off Amount:</td>
             <td style="padding: 5px 0 8px 0; text-align: right; font-family: monospace; color: #e4e4e7;">${formatSignedRoundOff(totals.roundOff)}</td>
@@ -301,16 +337,7 @@ export async function submitCustomerInquiry(
     htmlInvoice,
   };
 
-  try {
-    const INQUIRIES_KEY = 'novo_customer_inquiries_log';
-    const existingStr = localStorage.getItem(INQUIRIES_KEY);
-    const existing = existingStr ? JSON.parse(existingStr) : [];
-    const safeExisting = Array.isArray(existing) ? existing.slice(0, 49) : [];
-    safeExisting.unshift(payload);
-    localStorage.setItem(INQUIRIES_KEY, JSON.stringify(safeExisting));
-  } catch {
-    // Graceful fallback
-  }
+  // Personal inquiry details are never persisted to localStorage
 
   try {
     sendBookingAlert({

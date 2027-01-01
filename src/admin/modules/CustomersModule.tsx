@@ -102,7 +102,7 @@ export function CustomersModule({ canManage }: Props) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && load()}
-            placeholder="Search customer name, email, or CUST code..."
+            placeholder="Search customer name, email, INT-PA code, or CUST code..."
             className="w-full pl-9 pr-3 py-1.5 rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-slate-100"
           />
         </div>
@@ -125,8 +125,18 @@ export function CustomersModule({ canManage }: Props) {
               {pagedCustomers.map((c) => (
                 <tr key={c.id}>
                   <td className="py-3 px-4">
-                    <div className="font-bold text-slate-900 dark:text-white">{c.full_name}</div>
-                    <div className="text-[11px] text-slate-500">{c.email} · {c.customer_code}</div>
+                    <div className="font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                      <span>{c.full_name}</span>
+                      {c.intl_customer_code && (
+                        <span className="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 font-mono text-[10px] font-bold">
+                          {c.intl_customer_code}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {c.email}
+                      {c.customer_code && c.customer_code !== c.intl_customer_code ? ` · ${c.customer_code}` : ''}
+                    </div>
                   </td>
                   <td className="py-3 px-4">
                     {canManage ? (

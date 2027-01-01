@@ -548,188 +548,23 @@ export const KeyImpactSection: React.FC<KeyImpactSectionProps> = ({ onOpenBookin
           </div>
         </div>
 
-        {/* ------------------------------------------------------------- */}
-        {/* ROW 3: Portfolio & Production Work Showcase with Category Filter */}
-        {/* ------------------------------------------------------------- */}
-        <div className="mt-16 pt-16 border-t border-slate-200 dark:border-slate-800">
-          
-          {/* Portfolio Header & Category Filter Controls */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
-            <div className="max-w-2xl">
-              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#2A8080] dark:text-[#36D1DC] mb-2.5 bg-[#E6F4F1] dark:bg-[#12232B] px-3 py-1 rounded-full border border-[#2A8080]/20">
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span>Audited Case Studies &amp; Work Examples</span>
-              </div>
-              <h3 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-[#1A2E30] dark:text-white tracking-tight leading-tight">
-                Production Portfolio Showcase
-              </h3>
-              <p className="text-sm sm:text-base text-[#536060] dark:text-slate-400 mt-2 leading-relaxed">
-                Filter by niche to inspect battle-tested deliverables, real retention curves, and production turnaround specs across <strong className="text-[#1A2E30] dark:text-white">Gaming</strong>, <strong className="text-[#1A2E30] dark:text-white">Corporate</strong>, and <strong className="text-[#1A2E30] dark:text-white">Social</strong> media formats.
-              </p>
+        {/* ROW 3: Direct Link to Real Selected Works (#works) */}
+        <div className="mt-12 rounded-2xl border border-teal-500/25 bg-teal-500/5 dark:bg-teal-500/10 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#2A8080] dark:text-[#36D1DC]">
+              Live Portfolio &amp; Working Examples
             </div>
-
-            {/* Category Filter Bar */}
-            <div className="p-1.5 bg-stone-100 dark:bg-slate-800/80 rounded-2xl inline-flex flex-wrap items-center gap-1.5 border border-stone-200 dark:border-slate-700 shadow-2xs self-start md:self-auto">
-              {portfolioCategoryTabs.map((tab) => {
-                const TabIcon = tab.icon;
-                const isActive = activePortfolioCategory === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActivePortfolioCategory(tab.id)}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold tracking-wide transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[#1A2E30] text-white dark:bg-white dark:text-[#1A2E30] shadow-md scale-100'
-                        : 'text-stone-600 dark:text-slate-300 hover:text-[#1A2E30] dark:hover:text-white hover:bg-stone-200/60 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    <TabIcon className={`w-3.5 h-3.5 ${isActive ? 'text-[#36D1DC] dark:text-[#2A8080]' : ''}`} />
-                    <span>{tab.label}</span>
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                      isActive
-                        ? 'bg-white/20 dark:bg-black/20 text-white dark:text-black font-semibold'
-                        : 'bg-stone-200 dark:bg-slate-700 text-stone-600 dark:text-slate-400'
-                    }`}>
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1A2E30] dark:text-white mt-1">
+              Explore our real video edits, thumbnails, retouch grades &amp; 3D renders
+            </h3>
           </div>
-
-          {/* Portfolio Work Examples Cards Grid */}
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activePortfolioCategory}
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.3 }}
-              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-            >
-              {filteredWorkExamples.map((item, idx) => (
-                <motion.div
-                  key={item.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.4, delay: idx * 0.08 }}
-                  whileHover={{ y: -5 }}
-                  className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-xl hover:border-[#2A8080] dark:hover:border-[#36D1DC] transition-all group"
-                >
-                  {/* Card Visual Header with Badge */}
-                  <div>
-                    <div className="relative aspect-16/10 w-full overflow-hidden bg-stone-100 dark:bg-slate-800">
-                      <img
-                        src={item.image}
-                        alt={item.title}
-                        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-108"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-
-                      {/* Category Badge Top Left */}
-                      <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
-                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full shadow-md text-white ${
-                          item.category === 'gaming'
-                            ? 'bg-purple-600/90'
-                            : item.category === 'corporate'
-                            ? 'bg-blue-600/90'
-                            : 'bg-rose-600/90'
-                        }`}>
-                          {item.categoryLabel}
-                        </span>
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-black/60 text-white backdrop-blur-xs">
-                          {item.turnaround}
-                        </span>
-                      </div>
-
-                      {/* Highlight Ribbon Top Right */}
-                      <div className="absolute top-3 right-3 z-10">
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-500 text-slate-950 font-mono shadow-sm">
-                          {item.highlightBadge}
-                        </span>
-                      </div>
-
-                      {/* Client / Channel Sub-Banner Bottom Left */}
-                      <div className="absolute bottom-2.5 left-3 right-3 z-10 text-white">
-                        <span className="text-[11px] font-semibold text-slate-200 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span className="truncate">{item.client}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Card Content Body */}
-                    <div className="p-5">
-                      <h4 className="font-display text-base sm:text-lg font-bold text-[#1A2E30] dark:text-white leading-snug group-hover:text-[#2A8080] dark:group-hover:text-[#36D1DC] transition-colors mb-2">
-                        {item.title}
-                      </h4>
-                      <p className="text-xs text-[#536060] dark:text-slate-400 line-clamp-3 mb-4 leading-relaxed">
-                        {item.description}
-                      </p>
-
-                      {/* Performance Metric Stat Badges */}
-                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-stone-50 dark:bg-slate-800/60 border border-stone-100 dark:border-slate-800 mb-4">
-                        {item.impactMetrics.map((stat, sIdx) => (
-                          <div key={sIdx} className="text-center">
-                            <span className="block text-[10px] text-stone-500 dark:text-slate-400 font-medium">
-                              {stat.label}
-                            </span>
-                            <span className="block font-display text-xs sm:text-sm font-bold text-[#2A8080] dark:text-[#36D1DC] tabular-nums">
-                              {stat.value}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Key Deliverables Bullet Points */}
-                      <div className="space-y-1 mb-4">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400 block mb-1">
-                          Deliverables:
-                        </span>
-                        <ul className="space-y-1 text-[11px] text-[#1A2E30] dark:text-slate-300">
-                          {item.deliverables.map((del, dIdx) => (
-                            <li key={dIdx} className="flex items-start gap-1.5">
-                              <Check className="w-3.5 h-3.5 text-[#2A8080] dark:text-[#36D1DC] shrink-0 mt-0.5" />
-                              <span className="line-clamp-1">{del}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Footer with Software Tags & Action Button */}
-                  <div className="p-5 pt-0">
-                    <div className="flex flex-wrap gap-1.5 mb-4">
-                      {item.software.map((sw, swIdx) => (
-                        <span
-                          key={swIdx}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-600 dark:text-slate-400"
-                        >
-                          {sw}
-                        </span>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenBooking(item.title)}
-                      className="w-full py-2.5 px-4 rounded-xl bg-[#1A2E30] dark:bg-white text-white dark:text-[#1A2E30] hover:bg-[#2A8080] dark:hover:bg-[#36D1DC] dark:hover:text-black text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center justify-center gap-2 cursor-pointer shadow-2xs group-hover:shadow-md"
-                    >
-                      <span>Inquire Similar Format</span>
-                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                    </button>
-                  </div>
-                </motion.div>
-              ))}
-            </motion.div>
-          </AnimatePresence>
-
+          <a
+            href="#works"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#0F172A] dark:bg-teal-500 text-white dark:text-slate-950 text-xs font-bold uppercase tracking-wider hover:bg-[#2A8080] dark:hover:bg-teal-400 transition-colors shrink-0"
+          >
+            <span>Jump to Selected Works</span>
+            <ArrowRight className="w-4 h-4" />
+          </a>
         </div>
 
       </div>

@@ -3,7 +3,7 @@ import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
-import { getDb } from './server/db/database.ts';
+import { ensureCustomerCodeBackfill, getDb } from './server/db/database.ts';
 import { seedDatabaseIfEmpty } from './server/db/seed.ts';
 import adminAuthRoutes from './server/routes/adminAuth.ts';
 import adminEmployeeRoutes from './server/routes/adminEmployees.ts';
@@ -11,13 +11,15 @@ import adminCatalogRoutes from './server/routes/adminCatalog.ts';
 import adminOrderRoutes from './server/routes/adminOrders.ts';
 import adminCrmMarketingRoutes from './server/routes/adminCrmMarketing.ts';
 import adminBillingRoutes from './server/routes/adminBilling.ts';
+import adminSubscriptionRoutes from './server/routes/adminSubscriptions.ts';
 import storePublicRoutes from './server/routes/storePublic.ts';
 import customerPortalRoutes from './server/routes/customerPortal.ts';
 
 async function startServer() {
   // Initialize SQLite schema & seed data once
-  getDb();
+  const db = getDb();
   seedDatabaseIfEmpty();
+  ensureCustomerCodeBackfill(db);
 
   const app = express();
   app.set('trust proxy', 1);
@@ -40,6 +42,7 @@ async function startServer() {
   app.use('/api/admin', adminOrderRoutes);
   app.use('/api/admin', adminCrmMarketingRoutes);
   app.use('/api/admin', adminBillingRoutes);
+  app.use('/api/admin', adminSubscriptionRoutes);
 
   // Reject unmatched /api/* calls cleanly with JSON
   app.use('/api', (_req, res) => {

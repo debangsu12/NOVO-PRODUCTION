@@ -330,8 +330,31 @@ export const adminApi = {
 
   // Orders & Fulfillment
   getOrders: (status = 'all', search = '') =>
-    adminFetch<{ orders: any[] }>(`/orders?status=${encodeURIComponent(status)}&search=${encodeURIComponent(search)}`),
+    adminFetch<{ orders: any[]; legalReviewDone?: boolean }>(
+      `/orders?status=${encodeURIComponent(status)}&search=${encodeURIComponent(search)}`
+    ),
   getOrderDetail: (id: string) => adminFetch<any>(`/orders/${id}`),
+  getLegacyAutoPaidOrders: () => adminFetch<{ orders: any[] }>('/orders/legacy-auto-paid'),
+  recordOrderPayment: (
+    id: string,
+    payload: { amount: number; method: 'UPI' | 'Bank transfer' | 'Cash' | 'Other'; reference?: string; note?: string }
+  ) =>
+    adminFetch<{
+      paymentId: string;
+      orderPaymentStatus: string;
+      paidTotal: number;
+      balanceDue: number;
+      pointsCredited: number;
+      activatedSubscriptions?: any[];
+    }>(`/orders/${id}/payments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  markOrderNotReceived: (id: string, reason: string) =>
+    adminFetch<{ success: boolean; orderPaymentStatus: string }>(`/orders/${id}/mark-not-received`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
   updateOrderStatus: (id: string, status: string, note = '') =>
     adminFetch<{ success: boolean }>(`/orders/${id}/status`, {
       method: 'PATCH',
@@ -463,6 +486,121 @@ export const adminApi = {
   getSettings: () => adminFetch<{ settings: any[] }>('/settings'),
   updateSettings: (settings: Record<string, string>) =>
     adminFetch<{ success: boolean }>('/settings', { method: 'PUT', body: JSON.stringify({ settings }) }),
+  getDeliverySettings: () => adminFetch<{ methods: any[] }>('/settings/delivery'),
+  updateDeliverySettings: (methods: any[]) =>
+    adminFetch<{ success: boolean }>('/settings/delivery', {
+      method: 'PUT',
+      body: JSON.stringify({ methods }),
+    }),
+  getServiceChargeSettings: () =>
+    adminFetch<{
+      enabled: boolean;
+      percent: number;
+      capRupees: number;
+      noticeText: string;
+      noticeIsCustom: boolean;
+      defaultNoticeText: string;
+    }>('/settings/service-charge'),
+  updateServiceChargeSettings: (payload: {
+    enabled: boolean;
+    percent: number;
+    capRupees: number;
+    noticeText?: string;
+    resetNoticeToDefault?: boolean;
+  }) =>
+    adminFetch<{
+      enabled: boolean;
+      percent: number;
+      capRupees: number;
+      noticeText: string;
+      noticeIsCustom: boolean;
+      defaultNoticeText: string;
+    }>('/settings/service-charge', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getLegalSettings: () => adminFetch<any>('/settings/legal'),
+  updateLegalSettings: (payload: {
+    legalReviewDone?: boolean;
+    grievanceEmail?: string;
+    retentionContact?: string;
+    retentionOrders?: string;
+  }) =>
+    adminFetch<any>('/settings/legal', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // Subscriptions Admin
+  getSubscriptionPlans: () =>
+    adminFetch<{
+      plans: Array<{
+        id: string;
+        name: string;
+        description: string;
+        pricePaise: number;
+        priceRupees: number;
+        periodDays: number;
+        isActive: boolean;
+        createdAt: string;
+        updatedAt: string;
+      }>;
+    }>('/subscriptions/plans'),
+  createSubscriptionPlan: (payload: {
+    name: string;
+    description?: string;
+    priceRupees: number;
+    periodDays: number;
+    isActive?: boolean;
+  }) =>
+    adminFetch<{ id: string }>('/subscriptions/plans', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSubscriptionPlan: (
+    id: string,
+    payload: {
+      name?: string;
+      description?: string;
+      priceRupees?: number;
+      periodDays?: number;
+      isActive?: boolean;
+    }
+  ) =>
+    adminFetch<{ success: boolean }>(`/subscriptions/plans/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getSubscriptions: (status = 'all', customerCode = '') => {
+    const qs = new URLSearchParams();
+    if (status && status !== 'all') qs.set('status', status);
+    if (customerCode.trim()) qs.set('customerCode', customerCode.trim());
+    return adminFetch<{ subscriptions: any[] }>(`/subscriptions?${qs.toString()}`);
+  },
+  downloadSubscriptionsCsv: async (status = 'all', customerCode = '') => {
+    const qs = new URLSearchParams();
+    if (status && status !== 'all') qs.set('status', status);
+    if (customerCode.trim()) qs.set('customerCode', customerCode.trim());
+    const token = getAdminToken();
+    const res = await fetch(`/api/admin/subscriptions/export?${qs.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new AdminApiError(errData.error || `Export failed (${res.status})`, { status: res.status });
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `novo-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+
   getAuditLogs: (module = 'all', search = '') =>
     adminFetch<{ logs: any[] }>(`/audit-logs?module=${encodeURIComponent(module)}&search=${encodeURIComponent(search)}`),
 };
